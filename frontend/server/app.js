@@ -485,7 +485,7 @@ async function telegramSummary(ownerId, day) {
   return { grand, lines: CATEGORIES.filter(c => byCat[c]).map(c => `${c}: ${formatRM(byCat[c])}`) };
 }
 
-const HELP_TEXT = '格式：种类_价钱_details\n例如：food_12_mamak\n种类：food / needs / wants\n\n/today 今天\n/month 本月\n/undo 删掉最后一笔';
+const HELP_TEXT = '格式：种类_价钱_details\n例如：food_12_mamak\n种类：food / needs / wants\n\n记别的日子：前面加 yyyymmdd_\n例如：20271128_food_12_mamak\n\n/today 今天\n/month 本月\n/undo 删掉最后一笔';
 
 app.post('/api/telegram/webhook', wrap(async (req, res) => {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
@@ -525,7 +525,7 @@ app.post('/api/telegram/webhook', wrap(async (req, res) => {
   } else if (command) {
     await sendTelegram(chatId, `看不懂这个指令。\n\n${HELP_TEXT}`);
   } else {
-    const parsed = parseExpenseMessage(text);
+    const parsed = parseExpenseMessage(text, today);
     if (parsed.error) {
       await sendTelegram(chatId, parsed.error);
     } else {
@@ -533,10 +533,13 @@ app.post('/api/telegram/webhook', wrap(async (req, res) => {
       const r = await db.run(
         `INSERT OR IGNORE INTO expenses (user_id, day, amount_cents, category, details, source, raw_text, tg_update_id, seen)
          VALUES (?, ?, ?, ?, ?, 'telegram', ?, ?, 0)`,
-        [ownerId, today, parsed.cents, parsed.category, parsed.details, text.slice(0, 300), update.update_id ?? null]);
+        [ownerId, parsed.day, parsed.cents, parsed.category, parsed.details, text.slice(0, 300), update.update_id ?? null]);
       if (r.changes) {
-        const { grand } = await telegramSummary(ownerId, today.slice(0, 7));
-        await sendTelegram(chatId, `已记录：${parsed.category} · ${parsed.details || '未命名'} · ${formatRM(parsed.cents)}\n本月共 ${formatRM(grand)}`);
+        const month = parsed.day.slice(0, 7);
+        const { grand } = await telegramSummary(ownerId, month);
+        const onDay = parsed.day === today ? '' : `（${parsed.day}）`;
+        const monthLine = month === today.slice(0, 7) ? '本月共' : `${month} 共`;
+        await sendTelegram(chatId, `已记录${onDay}：${parsed.category} · ${parsed.details || '未命名'} · ${formatRM(parsed.cents)}\n${monthLine} ${formatRM(grand)}`);
       }
     }
   }

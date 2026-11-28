@@ -25,9 +25,26 @@ export function parseAmount(raw) {
 
 export const formatRM = cents => 'RM' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-// Telegram message format: category_amount_details  (details optional and may contain "_")
-export function parseExpenseMessage(text) {
-  const parts = String(text ?? '').trim().split('_')
+// "20271128" → "2027-11-28" if it is a real date, else null
+export function parseCompactDay(raw) {
+  const m = String(raw ?? '').trim().match(/^(\d{4})(\d{2})(\d{2})$/)
+  if (!m) return null
+  const day = `${m[1]}-${m[2]}-${m[3]}`
+  const d = new Date(day + 'T00:00:00Z')
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day ? day : null
+}
+
+// Telegram message format: [yyyymmdd_]category_amount_details
+// The date is optional (default: the day Telegram received it); details are optional and may contain "_"
+export function parseExpenseMessage(text, today = todayKL()) {
+  let parts = String(text ?? '').trim().split('_')
+  let day = today
+  if (/^\s*\d{8}\s*$/.test(parts[0])) {
+    day = parseCompactDay(parts[0])
+    if (!day) return { error: `日期「${parts[0].trim()}」不对，请用 yyyymmdd，例如 20271128` }
+    if (day > today) return { error: `${day} 还没到，不能记未来的开销` }
+    parts = parts.slice(1)
+  }
   if (parts.length < 2 || !parts[0].trim() || !parts[1].trim())
     return { error: '格式不对，请用：种类_价钱_details，例如 food_12_mamak' }
   const [rawCategory, rawAmount, ...rest] = parts
@@ -38,7 +55,7 @@ export function parseExpenseMessage(text) {
   if (cents === null)
     return { error: `价钱「${rawAmount.trim()}」看不懂，例如 12 或 8.50` }
   const details = rest.join('_').trim().slice(0, 200)
-  return { category, cents, details }
+  return { day, category, cents, details }
 }
 
 // Website input → clean row fields, or a message saying what is wrong

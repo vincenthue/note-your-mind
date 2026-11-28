@@ -145,7 +145,7 @@ Applying color only to text looks plain. Using the same color for background and
 
 ## Telegram bot setup
 
-The bot writes straight into one website account. Send it `category_amount_details`, for example `food_12_mamak`, `needs_15.50_grab to campus`, `wants_89_shopee`. Commands: `/today`, `/month`, `/undo` (deletes the last bot entry), `/help`.
+The bot writes straight into one website account. Send it `category_amount_details`, for example `food_12_mamak`, `needs_15.50_grab to campus`, `wants_89_shopee`. To record another day (say you typed it while offline), put the date first as `yyyymmdd`: `20271128_food_12_mamak`. Commands: `/today`, `/month`, `/undo` (deletes the last bot entry), `/help`.
 
 1. In Telegram, open **@BotFather**, send `/newbot` and follow the steps. Keep the token it gives you private.
 2. Send any message to your new bot, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and copy `message.chat.id`.
