@@ -81,7 +81,7 @@
               </div>
             </Transition>
           </div>
-          <button v-if="view !== 'trash'" class="btn btn-primary" title="New note (Alt+N)" @click="newNote">
+          <button v-if="view !== 'trash' && view !== 'expenses'" class="btn btn-primary" title="New note (Alt+N)" @click="newNote">
             <svg width="13" height="13" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 2.5v9M2.5 7h9"/></svg>
             <span class="hide-sm">New note</span>
           </button>
@@ -109,6 +109,8 @@
           </div>
           <DayNoteList v-else :notes="visibleDayNotes" @open="openDayEditor" @create="openDayEditor(null)" />
         </template>
+
+        <ExpensesView v-else-if="view === 'expenses'" :notify="notify" />
 
         <template v-else-if="view === 'board'">
           <KanbanBoard :notes="visibleNotes" @open="openEditor" @create="s => openEditor(null, s)"
@@ -186,6 +188,7 @@ import NoteList from './components/NoteList.vue'
 const NoteEditor = defineAsyncComponent(() => import('./components/NoteEditor.vue'))
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import DayNoteList from './components/DayNoteList.vue'
+import ExpensesView from './components/ExpensesView.vue'
 import { allEntries, sessionsOf } from './daynote'
 const DayNoteEditor = defineAsyncComponent(() => import('./components/DayNoteEditor.vue'))
 
@@ -274,15 +277,17 @@ const ICONS = {
   day: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.8v2.4M10.5 1.8v2.4M5.5 9.5h1.5M5.5 11.8h1.5M9 9.5h1.5"/></svg>',
   board: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="2.5" width="3.6" height="11" rx="1"/><rect x="6.2" y="2.5" width="3.6" height="7.5" rx="1"/><rect x="10.6" y="2.5" width="3.6" height="9.5" rx="1"/></svg>',
   list: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><circle cx="2.6" cy="4" r=".6" fill="currentColor"/><circle cx="2.6" cy="8" r=".6" fill="currentColor"/><circle cx="2.6" cy="12" r=".6" fill="currentColor"/></svg>',
+  expenses: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.5" y="4" width="13" height="8.5" rx="1.8"/><circle cx="8" cy="8.25" r="1.9"/><path d="M4 6.5v3.5M12 6.5v3.5" stroke-linecap="round"/></svg>',
   trash: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4h11M6 4V2.8h4V4M4 4l.7 9.2h6.6L12 4"/></svg>',
 }
 const navItems = computed(() => [
   { id: 'day', label: 'Day notes', icon: ICONS.day, count: dayNotes.value.length },
   { id: 'board', label: 'Board', icon: ICONS.board, count: notes.value.length },
   { id: 'list', label: 'All notes', icon: ICONS.list, count: notes.value.length },
+  { id: 'expenses', label: 'Expenses', icon: ICONS.expenses, count: '' },
   { id: 'trash', label: 'Trash', icon: ICONS.trash, count: trash.value.length || '' },
 ])
-const pageTitle = computed(() => ({ day: 'Day notes', board: 'Board', list: 'All notes', trash: 'Trash' })[view.value])
+const pageTitle = computed(() => ({ day: 'Day notes', board: 'Board', list: 'All notes', expenses: 'Expenses', trash: 'Trash' })[view.value])
 
 function go(id) { view.value = id }
 function toggleTag(t) { activeTag.value = activeTag.value === t ? null : t; navOpen.value = false }
@@ -437,7 +442,7 @@ function onKey(e) {
   const mod = e.ctrlKey || e.metaKey
   if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); searchEl.value?.focus() }
   else if ((e.altKey && e.key.toLowerCase() === 'n') || (mod && e.key.toLowerCase() === 'n' && !e.shiftKey)) {
-    if (view.value !== 'trash') { e.preventDefault(); newNote() }
+    if (view.value !== 'trash' && view.value !== 'expenses') { e.preventDefault(); newNote() }
   }
 }
 function onDocClick(e) { if (sortWrap.value && !sortWrap.value.contains(e.target)) sortOpen.value = false }
@@ -527,6 +532,7 @@ onUnmounted(() => {
 .menu-item:hover, .menu-item.on { background: var(--bg-hover); }
 
 .content { flex: 1; min-height: 0; overflow: auto; padding: 18px 24px 20px; }
+.content:has(.exp) { padding: 0; background: #111214; }
 .content:has(.board) { overflow: hidden; display: flex; flex-direction: column; }
 .content :deep(.board) { flex: 1; }
 

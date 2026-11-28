@@ -10,6 +10,8 @@
 - **Search** — Instant search across titles, content and tags (Ctrl+K)
 - **Trash** — Soft delete with Undo, restore, delete forever, empty trash
 - **Secure Accounts** — Token-based sessions, scrypt password hashing, every note scoped to its owner; forgot password via emailed OTP
+- **Expenses** — A month of spending on a split-flap calendar: month total, Food / Needs / Wants split, add, edit and delete with Undo
+- **Telegram bot** — The site owner records spending by sending `food_12_mamak` to a private bot; the page updates when you switch back to it
 - **Dark / Light Mode** and a responsive layout for phones
 
 ---
@@ -137,3 +139,35 @@ Applying color only to text looks plain. Using the same color for background and
 - Everything deploys from the `frontend` folder as one **Vercel** project (free tier). The API runs as a serverless function under `/api`, so no separate backend host is needed.
 - Data lives in **Turso** (hosted SQLite, free tier). Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in the Vercel project's environment variables. Without them the API falls back to a local `local.db` file (fine for development only).
 - `RESEND_API_KEY` is needed to send password-reset emails; without it the code is printed to the server log.
+- The Telegram expense bot is optional and only records for one account (the owner). See **Telegram bot setup** below.
+
+---
+
+## Telegram bot setup
+
+The bot writes straight into one website account. Send it `category_amount_details`, for example `food_12_mamak`, `needs_15.50_grab to campus`, `wants_89_shopee`. Commands: `/today`, `/month`, `/undo` (deletes the last bot entry), `/help`.
+
+1. In Telegram, open **@BotFather**, send `/newbot` and follow the steps. Keep the token it gives you private.
+2. Send any message to your new bot, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and copy `message.chat.id`.
+3. Find your own user id on the site: it is the `id` of your row in the `users` table (Turso dashboard → your database → `users`).
+4. In Vercel → Project → Settings → Environment Variables, add:
+
+   | Name | Value |
+   |---|---|
+   | `TELEGRAM_BOT_TOKEN` | the token from BotFather |
+   | `TELEGRAM_WEBHOOK_SECRET` | any long random string you make up (letters, numbers, `_` and `-` only) |
+   | `TELEGRAM_ALLOWED_CHAT_ID` | the chat id from step 2 |
+   | `TELEGRAM_OWNER_USER_ID` | your user id from step 3 |
+
+5. Redeploy, so the new variables take effect.
+6. Tell Telegram where to send messages (run once, with your own values):
+
+   ```bash
+   curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+     -d "url=https://noteyourmind.com/api/telegram/webhook" \
+     -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
+   ```
+
+7. Check it: `https://api.telegram.org/bot<TOKEN>/getWebhookInfo` should show an empty `last_error_message`. Then send `food_1_test` to the bot and `/undo` to remove it.
+
+Days are counted in Malaysia time. The bot ignores messages from any other chat, and a message Telegram sends twice is only stored once.

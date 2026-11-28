@@ -3,6 +3,7 @@ import cors from 'cors';
 import crypto from 'node:crypto';
 import { Resend } from 'resend';
 import * as db from './db.js';
+import { CATEGORIES, todayKL, isDay, isMonth, formatRM, parseExpenseMessage, cleanExpense } from './expenses.js';
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
@@ -398,6 +399,148 @@ app.delete('/api/daynotes/:id', wrap(async (req, res) => {
   const r = await db.run('DELETE FROM day_notes WHERE id = ? AND user_id = ?', [req.params.id, req.userId]);
   if (r.changes === 0) return res.status(404).json({ success: false, message: 'Note not found' });
   res.json({ success: true });
+}));
+
+// ── Expenses ──────────────────────────────────────
+app.use('/api/expenses', requireAuth);
+
+const EXPENSE_COLS = 'id, day, amount_cents, category, details, source, seen, created_at';
+const getOwnExpense = (id, userId) =>
+  db.get(`SELECT ${EXPENSE_COLS} FROM expenses WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, [id, userId]);
+const telegramOwnerId = () => Number(process.env.TELEGRAM_OWNER_USER_ID) || null;
+
+app.get('/api/expenses', wrap(async (req, res) => {
+  const month = String(req.query.month || todayKL().slice(0, 7));
+  if (!isMonth(month)) return res.status(400).json({ success: false, message: 'Pick a month.' });
+  const rows = await db.all(
+    `SELECT ${EXPENSE_COLS} FROM expenses WHERE user_id = ? AND deleted_at IS NULL AND day LIKE ? ORDER BY day, created_at DESC, id DESC`,
+    [req.userId, `${month}-%`]);
+  res.json({ success: true, data: rows, today: todayKL(), telegram: telegramOwnerId() === req.userId });
+}));
+
+app.post('/api/expenses', wrap(async (req, res) => {
+  const clean = cleanExpense(req.body);
+  if (typeof clean === 'string') return res.status(400).json({ success: false, message: clean });
+  const r = await db.run(
+    'INSERT INTO expenses (user_id, day, amount_cents, category, details, source) VALUES (?, ?, ?, ?, ?, ?)',
+    [req.userId, clean.day, clean.amount_cents, clean.category, clean.details, 'web']);
+  res.status(201).json({ success: true, data: await getOwnExpense(r.lastInsertRowid, req.userId) });
+}));
+
+app.post('/api/expenses/seen', wrap(async (req, res) => {
+  if (!isDay(req.body?.day)) return res.status(400).json({ success: false, message: 'Pick a day.' });
+  await db.run('UPDATE expenses SET seen = 1 WHERE user_id = ? AND day = ? AND seen = 0', [req.userId, req.body.day]);
+  res.json({ success: true });
+}));
+
+app.put('/api/expenses/:id', wrap(async (req, res) => {
+  const clean = cleanExpense(req.body, { requireDay: false });
+  if (typeof clean === 'string') return res.status(400).json({ success: false, message: clean });
+  const r = await db.run(
+    'UPDATE expenses SET category = ?, amount_cents = ?, details = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
+    [clean.category, clean.amount_cents, clean.details, req.params.id, req.userId]);
+  if (r.changes === 0) return res.status(404).json({ success: false, message: 'Expense not found' });
+  res.json({ success: true, data: await getOwnExpense(req.params.id, req.userId) });
+}));
+
+app.delete('/api/expenses/:id', wrap(async (req, res) => {
+  const r = await db.run('UPDATE expenses SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
+    [req.params.id, req.userId]);
+  if (r.changes === 0) return res.status(404).json({ success: false, message: 'Expense not found' });
+  res.json({ success: true });
+}));
+
+app.put('/api/expenses/:id/restore', wrap(async (req, res) => {
+  const r = await db.run('UPDATE expenses SET deleted_at = NULL WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL',
+    [req.params.id, req.userId]);
+  if (r.changes === 0) return res.status(404).json({ success: false, message: 'Expense not found' });
+  res.json({ success: true, data: await getOwnExpense(req.params.id, req.userId) });
+}));
+
+// ── Telegram bot (owner only) ─────────────────────
+// Telegram calls this for every message sent to the bot. Two checks: the secret token set with
+// setWebhook, and the owner's chat id. Everything finishes before the 200, because a serverless
+// function may be frozen as soon as it responds.
+async function sendTelegram(chatId, text) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) return;
+  try {
+    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text, disable_notification: true }),
+    });
+  } catch (e) { console.error('Telegram sendMessage failed:', e.message); }
+}
+
+async function telegramSummary(ownerId, day) {
+  const month = day.slice(0, 7);
+  const rows = await db.all(
+    `SELECT category, SUM(amount_cents) AS total FROM expenses
+      WHERE user_id = ? AND deleted_at IS NULL AND ${day.length === 10 ? 'day = ?' : 'day LIKE ?'}
+      GROUP BY category`,
+    [ownerId, day.length === 10 ? day : `${month}-%`]);
+  const byCat = Object.fromEntries(rows.map(r => [r.category, Number(r.total)]));
+  const grand = rows.reduce((s, r) => s + Number(r.total), 0);
+  return { grand, lines: CATEGORIES.filter(c => byCat[c]).map(c => `${c}: ${formatRM(byCat[c])}`) };
+}
+
+const HELP_TEXT = '格式：种类_价钱_details\n例如：food_12_mamak\n种类：food / needs / wants\n\n/today 今天\n/month 本月\n/undo 删掉最后一笔';
+
+app.post('/api/telegram/webhook', wrap(async (req, res) => {
+  const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
+  const ownerId = telegramOwnerId();
+  if (!secret || !ownerId || !process.env.TELEGRAM_ALLOWED_CHAT_ID)
+    return res.status(503).json({ success: false, message: 'Telegram bot is not set up.' });
+  if (!safeEqual(String(req.get('X-Telegram-Bot-Api-Secret-Token') || ''), secret)) return res.sendStatus(401);
+
+  const update = req.body || {};
+  const msg = update.message;
+  // Ignore anything that is not a text message from the owner's chat (still 200, or Telegram retries)
+  if (!msg?.text || String(msg.chat?.id) !== String(process.env.TELEGRAM_ALLOWED_CHAT_ID)) return res.sendStatus(200);
+
+  const chatId = msg.chat.id;
+  const text = msg.text.trim();
+  const command = text.startsWith('/') ? text.split(/[\s@]/)[0].toLowerCase() : null;
+  const today = todayKL(new Date(msg.date ? msg.date * 1000 : Date.now()));
+
+  if (command === '/start' || command === '/help') {
+    await sendTelegram(chatId, HELP_TEXT);
+  } else if (command === '/today' || command === '/month') {
+    const isToday = command === '/today';
+    const { grand, lines } = await telegramSummary(ownerId, isToday ? today : today.slice(0, 7));
+    await sendTelegram(chatId, grand
+      ? `${isToday ? '今天' : '本月'}共 ${formatRM(grand)}\n${lines.join('\n')}`
+      : `${isToday ? '今天' : '本月'}还没有开销记录`);
+  } else if (command === '/undo') {
+    const last = await db.get(
+      `SELECT id, category, details, amount_cents FROM expenses
+        WHERE user_id = ? AND source = 'telegram' AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`, [ownerId]);
+    if (!last) {
+      await sendTelegram(chatId, '没有可以删除的记录');
+    } else {
+      await db.run('UPDATE expenses SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?', [last.id]);
+      await sendTelegram(chatId, `已删除：${last.category} · ${last.details || '未命名'} · ${formatRM(last.amount_cents)}`);
+    }
+  } else if (command) {
+    await sendTelegram(chatId, `看不懂这个指令。\n\n${HELP_TEXT}`);
+  } else {
+    const parsed = parseExpenseMessage(text);
+    if (parsed.error) {
+      await sendTelegram(chatId, parsed.error);
+    } else {
+      // A resent update (same update_id) is ignored, so one message is never stored twice
+      const r = await db.run(
+        `INSERT OR IGNORE INTO expenses (user_id, day, amount_cents, category, details, source, raw_text, tg_update_id, seen)
+         VALUES (?, ?, ?, ?, ?, 'telegram', ?, ?, 0)`,
+        [ownerId, today, parsed.cents, parsed.category, parsed.details, text.slice(0, 300), update.update_id ?? null]);
+      if (r.changes) {
+        const { grand } = await telegramSummary(ownerId, today.slice(0, 7));
+        await sendTelegram(chatId, `已记录：${parsed.category} · ${parsed.details || '未命名'} · ${formatRM(parsed.cents)}\n本月共 ${formatRM(grand)}`);
+      }
+    }
+  }
+  res.sendStatus(200);
 }));
 
 app.use((err, req, res, next) => {

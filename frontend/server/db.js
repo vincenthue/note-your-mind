@@ -69,6 +69,24 @@ export const SCHEMA = [
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )`,
   'CREATE INDEX IF NOT EXISTS idx_day_notes_user ON day_notes (user_id)',
+  // Expenses: one row per spend. `day` is the Malaysia-time date it counts towards.
+  // Telegram rows keep the bot's update id (so a resent message is stored once) and start unseen.
+  `CREATE TABLE IF NOT EXISTS expenses (
+    id           INTEGER  PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER  NOT NULL,
+    day          TEXT     NOT NULL,
+    amount_cents INTEGER  NOT NULL,
+    category     TEXT     NOT NULL,
+    details      TEXT     NOT NULL DEFAULT '',
+    source       TEXT     NOT NULL DEFAULT 'web',
+    raw_text     TEXT     DEFAULT NULL,
+    tg_update_id INTEGER  DEFAULT NULL UNIQUE,
+    seen         INTEGER  NOT NULL DEFAULT 1,
+    deleted_at   DATETIME DEFAULT NULL,
+    created_at   DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at   DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_expenses_user_day ON expenses (user_id, day)',
 ]
 
 // On Vercel the filesystem is read-only, so a database URL is required there
