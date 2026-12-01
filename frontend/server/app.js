@@ -34,10 +34,13 @@ app.use(express.json({ limit: '2mb' }));
 // ── Email ─────────────────────────────────────────
 async function sendOTPEmail(toEmail, code) {
   if (!resend) {
+    // In production there is no one reading the log, so don't pretend the code was sent
+    if (process.env.VERCEL) throw new Error('RESEND_API_KEY is not set');
     console.log(`📨 [dev] RESEND_API_KEY not set — OTP for ${toEmail}: ${code}`);
     return;
   }
-  await resend.emails.send({
+  // Resend returns { error } instead of throwing (bad key, unverified domain, limits…)
+  const { error } = await resend.emails.send({
     from: 'Note Your Mind <noreply@noteyourmind.com>',
     to: toEmail,
     subject: 'Your Note Your Mind verification code',
@@ -51,6 +54,7 @@ async function sendOTPEmail(toEmail, code) {
         <p style="color:#6B6E78;font-size:13px;margin:0;">This code expires in 10 minutes. Do not share it with anyone.</p>
       </div>`,
   });
+  if (error) throw new Error(`Resend ${error.name || 'error'}: ${error.message}`);
 }
 
 // ── Password hashing (scrypt, with legacy HMAC fallback) ──
