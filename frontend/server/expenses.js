@@ -42,7 +42,6 @@ export function parseExpenseMessage(text, today = todayKL()) {
   if (/^\s*\d{8}\s*$/.test(parts[0])) {
     day = parseCompactDay(parts[0])
     if (!day) return { error: `日期「${parts[0].trim()}」不对，请用 yyyymmdd，例如 20271128` }
-    if (day > today) return { error: `${day} 还没到，不能记未来的开销` }
     parts = parts.slice(1)
   }
   if (parts.length < 2 || !parts[0].trim() || !parts[1].trim())
@@ -54,8 +53,20 @@ export function parseExpenseMessage(text, today = todayKL()) {
   const cents = parseAmount(rawAmount)
   if (cents === null)
     return { error: `价钱「${rawAmount.trim()}」看不懂，例如 12 或 8.50` }
+  // Spending has already happened; work can be booked ahead (up to a year)
+  if (day > today) {
+    if (category !== 'work') return { error: `${day} 还没到，开销不能记未来的日子（做工可以）` }
+    if (day > latestWorkDay(today)) return { error: `${day} 太远了，做工最多只能记一年后` }
+  }
   const details = rest.join('_').trim().slice(0, 200)
   return { kind: category === 'work' ? 'work' : 'expense', day, category, cents, details }
+}
+
+// The furthest day a job can be booked for: one year from today
+export function latestWorkDay(today = todayKL()) {
+  const d = new Date(today + 'T00:00:00Z')
+  d.setUTCFullYear(d.getUTCFullYear() + 1)
+  return d.toISOString().slice(0, 10)
 }
 
 // "2026-11-26" → "20261126" (the first line of every bot reply)
@@ -73,7 +84,7 @@ export function cleanIncome(body, { requireDay = true } = {}) {
   const out = { amount_cents: cents, details, status }
   if (requireDay) {
     if (!isDay(body?.day)) return 'Pick a day.'
-    if (body.day > todayKL()) return 'You can’t record a day that hasn’t happened yet.'
+    if (body.day > latestWorkDay()) return 'Jobs can be added up to a year ahead.'
     out.day = body.day
   }
   return out

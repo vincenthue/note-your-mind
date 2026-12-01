@@ -557,7 +557,7 @@ const owedTotal = async ownerId => Number((await db.get(
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const shortDay = day => `${Number(day.slice(8))} ${MONTHS_SHORT[Number(day.slice(5, 7)) - 1]}`;
 
-const HELP_TEXT = '记开销：种类_价钱_details\n例如：food_12_mamak\n种类：food / needs / wants\n\n记做工：work_价钱_工作\n例如：work_80_tuition（记成还没给钱）\n\n记别的日子：前面加 yyyymmdd_\n例如：20271128_food_12_mamak\n\n/today 今天\n/month 本月\n/owed 还没给钱的工\n/paid 标记最后记的那份工给了\n/paid 2 标记 /owed 清单第 2 个给了\n/undo 删掉最后一笔';
+const HELP_TEXT = '记开销：种类_价钱_details\n例如：food_12_mamak\n种类：food / needs / wants\n\n记做工：work_价钱_工作\n例如：work_80_tuition（记成还没给钱）\n\n记别的日子：前面加 yyyymmdd_\n例如：20271128_food_12_mamak\n做工可以记未来（最多一年）：20261205_work_105_vb\n\n/today 今天\n/month 本月\n/owed 还没给钱的工\n/paid 标记最后记的那份工给了\n/paid 2 标记 /owed 清单第 2 个给了\n/undo 删掉最后一笔';
 
 async function handleTelegram(ownerId, chatId, text, today, updateId) {
   const command = text.startsWith('/') ? text.split(/[\s@]/)[0].toLowerCase() : null;

@@ -146,7 +146,7 @@ Applying color only to text looks plain. Using the same color for background and
 
 ## Telegram bot setup
 
-The bot writes straight into one website account. Send it `category_amount_details`, for example `food_12_mamak`, `needs_15.50_grab to campus`, `wants_89_shopee`. To record another day (say you typed it while offline), put the date first as `yyyymmdd`: `20271128_food_12_mamak`. Work goes in as `work_80_tuition` and is recorded as not paid yet. Commands: `/today`, `/month`, `/owed` (numbered list of jobs not paid yet), `/paid 2` (mark number 2 on that list as paid), `/paid` (mark the job you recorded last as paid), `/undo` (deletes the last bot entry), `/help`. Every reply starts with the day it was recorded for, as `yyyymmdd`.
+The bot writes straight into one website account. Send it `category_amount_details`, for example `food_12_mamak`, `needs_15.50_grab to campus`, `wants_89_shopee`. To record another day (say you typed it while offline), put the date first as `yyyymmdd`: `20271128_food_12_mamak`. Work goes in as `work_80_tuition` and is recorded as not paid yet. Work can also be booked for a future day, up to a year ahead (`20261205_work_105_vb`); spending cannot. Commands: `/today`, `/month`, `/owed` (numbered list of jobs not paid yet), `/paid 2` (mark number 2 on that list as paid), `/paid` (mark the job you recorded last as paid), `/undo` (deletes the last bot entry), `/help`. Every reply starts with the day it was recorded for, as `yyyymmdd`.
 
 1. In Telegram, open **@BotFather**, send `/newbot` and follow the steps. Keep the token it gives you private.
 2. Send any message to your new bot, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and copy `message.chat.id`.
@@ -161,11 +161,11 @@ The bot writes straight into one website account. Send it `category_amount_detai
    | `TELEGRAM_OWNER_USER_ID` | your user id from step 3 |
 
 5. Redeploy, so the new variables take effect.
-6. Tell Telegram where to send messages (run once, with your own values):
+6. Tell Telegram where to send messages (run once, with your own values). Use the `www.` address: `noteyourmind.com` redirects to it, and Telegram does not follow redirects.
 
    ```bash
    curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
-     -d "url=https://noteyourmind.com/api/telegram/webhook" \
+     -d "url=https://www.noteyourmind.com/api/telegram/webhook" \
      -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
    ```
 

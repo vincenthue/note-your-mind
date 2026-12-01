@@ -50,7 +50,11 @@ const timers = []
 
 const total = computed(() => rows.value.filter(j => !done.value.has(j.id)).reduce((s, j) => s + j.amount_cents, 0))
 const ago = day => daysBetween(day, today.value)
-const agoLabel = day => { const n = ago(day); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago` }
+const agoLabel = day => {
+  const n = ago(day)
+  if (n < 0) return n === -1 ? 'tomorrow' : `in ${-n} days` // booked ahead
+  return n === 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`
+}
 
 async function load() {
   loading.value = true; error.value = ''

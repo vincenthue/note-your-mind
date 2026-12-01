@@ -10,7 +10,7 @@
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>
         </button>
         <h2 class="month-name" aria-live="polite">{{ monthName(month, isPhone) }}</h2>
-        <button type="button" class="nbtn" aria-label="Next month" :disabled="month >= todayMonth" @click="goMonth(1)">
+        <button type="button" class="nbtn" aria-label="Next month" :disabled="month >= lastMonth" @click="goMonth(1)">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>
         </button>
       </div>
@@ -93,9 +93,9 @@
             <template v-for="(cell, i) in week" :key="i">
               <span v-if="!cell" class="cell cell--blank" role="gridcell"></span>
               <button v-else-if="earned" type="button" role="gridcell" class="cell"
-                :class="[cell.work && !cell.future ? `cell--${cell.work}` : '', { 'cell--fut': cell.future, 'cell--today': cell.key === today,
+                :class="[cell.work ? `cell--${cell.work}` : '', { 'cell--soon': cell.future, 'cell--today': cell.key === today,
                   'cell--sel': cell.key === selected && !(isPhone && !sheetOpen), 'cell--lamp': cell.incUnseen }]"
-                :disabled="cell.future" :aria-selected="cell.key === selected" :aria-label="cellLabel(cell)"
+                :aria-selected="cell.key === selected" :aria-label="cellLabel(cell)"
                 @click="openDay(cell.key)">
                 <span class="cell-d">{{ cell.d }}</span>
                 <span v-if="cell.earn" class="cell-amt"><small v-if="!isPhone">RM</small>{{ Math.round(cell.earn / 100) }}</span>
@@ -196,6 +196,8 @@ const sheetFocus = ref(false)
 
 // ── Derived ──
 const dim = computed(() => daysInMonth(month.value))
+// Earned can look ahead a year (jobs booked in advance); Spent stops at this month
+const lastMonth = computed(() => (earned.value ? shiftMonth(todayMonth.value, 12) : todayMonth.value))
 const isCurrentMonth = computed(() => month.value === todayMonth.value)
 const todayNum = computed(() => Number(today.value.slice(8)))
 const monthShort = computed(() => monthName(month.value).split(' ')[0])
@@ -263,12 +265,13 @@ const dayEntries = computed(() =>
 
 function cellLabel(c) {
   const base = dayTitle(c.key)
-  if (c.future) return `${base}, not yet`
   if (earned.value) {
-    if (!c.earn) return `${base}, no work`
+    if (!c.earn) return `${base}, no work${c.future ? ' booked' : ''}`
     const state = c.work === 'paid' ? 'paid' : c.work === 'owed' ? 'not paid yet' : 'partly paid'
+    if (c.future) return `${base}, booked RM ${money(c.earn)}${c.incUnseen ? ', new from Telegram' : ''}`
     return `${base}, earned RM ${money(c.earn)}, ${state}${c.incUnseen ? ', new from Telegram' : ''}`
   }
+  if (c.future) return `${base}, not yet`
   return `${base}, ${c.total ? `RM ${money(c.total)}` : 'no spending'}${c.unseen ? ', new from Telegram' : ''}`
 }
 
@@ -349,7 +352,7 @@ function dimFresh(day) {
 // ── Navigation ──
 function goMonth(delta) {
   const next = shiftMonth(month.value, delta)
-  if (next > todayMonth.value) return
+  if (next > lastMonth.value) return
   month.value = next
 }
 function goToday(openSheet = false) {
@@ -358,12 +361,17 @@ function goToday(openSheet = false) {
   if (openSheet === true) { sheetFocus.value = true; sheetOpen.value = true }
 }
 function openDay(key) {
-  if (key > today.value) return
+  if (key > today.value && !earned.value) return
   selected.value = key
   if (isPhone.value) { sheetFocus.value = false; sheetOpen.value = true }
 }
 
-watch(mode, () => { dimFresh(selected.value); markSeenSoon() })
+watch(mode, m => {
+  // Spending can't be in the future: coming back to Spent from a future day or month goes to today
+  if (m === 'spent' && month.value > todayMonth.value) { goToday(); return }
+  if (m === 'spent' && selected.value > today.value) selected.value = today.value
+  dimFresh(selected.value); markSeenSoon()
+})
 watch(month, m => {
   rows.value = []
   fresh.value = new Set()
@@ -602,6 +610,7 @@ onUnmounted(() => {
   box-shadow: inset 0 0 0 1.5px var(--fx-earn);
 }
 .cell--today.cell--paid .cell-d, .cell--today.cell--mix .cell-d { color: var(--fx-earn-ink); text-decoration: underline; text-underline-offset: 2px; }
+.cell--soon:not(.cell--owed):not(.cell--paid):not(.cell--mix) { opacity: .6; }
 .cell--sel { box-shadow: 0 0 0 2px var(--fx-amber); }
 .cell--sel.cell--owed, .cell--sel.cell--mix { box-shadow: inset 0 0 0 1.5px var(--fx-earn), 0 0 0 2px var(--fx-amber); }
 .cell--lamp::after {
