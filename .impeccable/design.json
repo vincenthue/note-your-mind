@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T00:00:00Z",
+  "title": "Design System: Note Your Mind",
+  "extensions": {
+    "colorMeta": {
+      "board": { "role": "neutral", "displayName": "Board", "canonical": "#111214", "tonalRamp": ["#0B0C0D", "#111214", "#1E2024", "#26292E", "#2F3237", "#33363C", "#4A4E55", "#A2A5AB"] },
+      "frame": { "role": "neutral", "displayName": "Steel Frame", "canonical": "#2B2E33" },
+      "face": { "role": "neutral", "displayName": "Face", "canonical": "#1E2024" },
+      "face-raised": { "role": "neutral", "displayName": "Face Raised", "canonical": "#26292E" },
+      "hover": { "role": "neutral", "displayName": "Hover", "canonical": "#2F3237" },
+      "hinge": { "role": "neutral", "displayName": "Hinge", "canonical": "#0B0C0D" },
+      "line": { "role": "neutral", "displayName": "Line", "canonical": "#33363C" },
+      "line-strong": { "role": "neutral", "displayName": "Line Strong", "canonical": "#4A4E55" },
+      "text": { "role": "neutral", "displayName": "Board White", "canonical": "#F1F1EE" },
+      "dim": { "role": "neutral", "displayName": "Dim", "canonical": "#A2A5AB" },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#111214" },
+      "amber": { "role": "primary", "displayName": "Departure Amber", "canonical": "#FFB21A", "tonalRamp": ["#3A2600", "#5E3F00", "#8A5D00", "#B98000", "#E69E0A", "#FFB21A", "#FFC24D", "#FFE3A8"] },
+      "amber-hover": { "role": "primary", "displayName": "Amber Hover", "canonical": "#FFC24D" },
+      "green": { "role": "secondary", "displayName": "Done Green", "canonical": "#5ED68D", "tonalRamp": ["#0E1A12", "#1F5C38", "#2E8452", "#43B872", "#5ED68D", "#7AE0A2", "#93EBB5", "#CFF6DE"] },
+      "green-hi": { "role": "secondary", "displayName": "Green Hi (flap top)", "canonical": "#93EBB5" },
+      "green-lo": { "role": "secondary", "displayName": "Green Lo (flap bottom)", "canonical": "#43B872" },
+      "green-hinge": { "role": "secondary", "displayName": "Green Hinge", "canonical": "#1F5C38" },
+      "green-ink": { "role": "secondary", "displayName": "Green Ink", "canonical": "#0E1A12" },
+      "late": { "role": "secondary", "displayName": "Late Red", "canonical": "#FF5A4F", "tonalRamp": ["#3D0F0B", "#6B1A14", "#A0261D", "#D93A2F", "#FF5A4F", "#FF8A80", "#FFB3AD", "#FFE0DD"] },
+      "late-text": { "role": "secondary", "displayName": "Late Text", "canonical": "#FFB3AD" },
+      "error": { "role": "secondary", "displayName": "Error Coral", "canonical": "#FF8A80" },
+      "needs": { "role": "tertiary", "displayName": "Needs Sky", "canonical": "#6CC6EE" },
+      "wants": { "role": "tertiary", "displayName": "Wants Flare", "canonical": "#FF5A36" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The next session's time on Now; flap digits on Expenses run at 46px." },
+      "headline": { "displayName": "Headline", "purpose": "Day note title, uppercase." },
+      "time": { "displayName": "Time", "purpose": "Amber session times in the Board grid; the clock at 24px." },
+      "title": { "displayName": "Title", "purpose": "Session names, card and dialog titles, uppercase." },
+      "body": { "displayName": "Body", "purpose": "Entry text, inputs and messages: anything a person wrote." },
+      "label": { "displayName": "Label", "purpose": "Amber column headers and group heads; tabs at 14px/0.08em." },
+      "status": { "displayName": "Status", "purpose": "Flight-style status tags and counts." }
+    },
+    "shadows": [
+      { "name": "dialog", "value": "0 24px 60px rgba(0,0,0,.55)", "purpose": "Session dialog." },
+      { "name": "menu", "value": "0 18px 40px rgba(0,0,0,.55)", "purpose": "Context menus." },
+      { "name": "flash", "value": "0 12px 30px rgba(0,0,0,.5)", "purpose": "Transient toast." },
+      { "name": "frame-band", "value": "inset 0 1px 0 rgba(255,255,255,.08), 0 8px 20px rgba(0,0,0,.4)", "purpose": "Expenses brushed-steel month band." },
+      { "name": "flap-face", "value": "0 2px 3px rgba(0,0,0,.5)", "purpose": "A single split-flap digit." },
+      { "name": "selection-ring", "value": "inset 0 0 0 2px #FFB21A", "purpose": "Active cell or selected day; state, not elevation." }
+    ],
+    "motion": [
+      { "name": "ease-out-quick", "value": "120ms ease-out", "purpose": "Button and tile background and border changes." },
+      { "name": "ease-board", "value": "cubic-bezier(.2, .8, .2, 1)", "purpose": "Meters (300ms), the bottom sheet (200–240ms), the category bar growing (700ms) and flap flips." },
+      { "name": "flap-in", "value": "500ms cubic-bezier(.2, .8, .2, 1), 60ms stagger", "purpose": "A changed digit rotates in from 75deg; skipped under reduced motion." }
+    ],
+    "breakpoints": [
+      { "name": "phone", "value": "640px" },
+      { "name": "stack", "value": "900px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Default outlined control on the board.",
+      "html": "<button class=\"ds-btn\">Cancel</button>",
+      "css": ".ds-btn { height: 34px; padding: 0 14px; border: 1px solid #33363C; border-radius: 6px; background: transparent; color: #F1F1EE; font: 600 13px Inter, system-ui, sans-serif; transition: background-color .12s ease-out, border-color .12s ease-out; } .ds-btn:hover { background: #26292E; border-color: #4A4E55; } .ds-btn:focus-visible { outline: 2px solid #FFB21A; outline-offset: 2px; }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one amber action per view.",
+      "html": "<button class=\"ds-btn-primary\">Save</button>",
+      "css": ".ds-btn-primary { height: 34px; padding: 0 14px; border: 1px solid #FFB21A; border-radius: 6px; background: #FFB21A; color: #111214; font: 600 13px Inter, system-ui, sans-serif; transition: background-color .12s ease-out; } .ds-btn-primary:hover { background: #FFC24D; border-color: #FFC24D; } .ds-btn-primary:focus-visible { outline: 2px solid #FFB21A; outline-offset: 2px; }"
+    },
+    {
+      "name": "Entry Tile",
+      "kind": "custom",
+      "refersTo": "entry-tile",
+      "description": "A dark face tile whose ring shows waiting (amber), done (green) or late (red).",
+      "html": "<div class=\"ds-wrap\"><div class=\"ds-pill\"><span class=\"ds-ring\"></span><span>Bring the projector cable</span></div><div class=\"ds-pill ds-pill--done\"><span class=\"ds-ring\"><svg viewBox=\"0 0 12 12\" width=\"10\" height=\"10\"><path d=\"M2.5 6.2l2.3 2.3 4.7-5\" fill=\"none\" stroke=\"#111214\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg></span><span class=\"ds-t\">Print badges</span></div><div class=\"ds-pill ds-pill--late\"><span class=\"ds-ring\"></span><span>Call the venue</span></div></div>",
+      "css": ".ds-wrap { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: #111214; } .ds-pill { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 4px 8px 4px 7px; border: 1px solid #33363C; border-radius: 6px; background: #1E2024; color: #F1F1EE; font: 500 13px/1.35 Inter, system-ui, sans-serif; cursor: pointer; transition: background-color .12s ease-out, border-color .12s ease-out; } .ds-pill:hover { background: #26292E; border-color: #4A4E55; } .ds-ring { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #FFB21A; display: grid; place-items: center; box-sizing: border-box; } .ds-pill--done { background: #111214; color: #A2A5AB; } .ds-pill--done .ds-t { text-decoration: line-through; } .ds-pill--done .ds-ring { background: #5ED68D; border-color: #5ED68D; } .ds-pill--late { background: rgba(255,90,79,.12); border-color: rgba(255,90,79,.45); color: #FFB3AD; } .ds-pill--late .ds-ring { background: #FF5A4F; border-color: #FF5A4F; }"
+    },
+    {
+      "name": "Status Tags",
+      "kind": "chip",
+      "refersTo": "status-late",
+      "description": "Flight-style statuses plus a neutral format tag.",
+      "html": "<div class=\"ds-tags\"><span class=\"ds-st ds-st--late\">12 min late</span><span class=\"ds-st ds-st--board\">In 8 min</span><span class=\"ds-st ds-st--now\">Now</span><span class=\"ds-st ds-st--ok\">Next</span><span class=\"ds-st ds-st--done\">Done</span><span class=\"ds-st ds-st--fmt\">Split</span></div>",
+      "css": ".ds-tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px; background: #111214; } .ds-st { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 3px; border: 1px solid transparent; font: 600 12px 'Oswald', 'Arial Narrow', sans-serif; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; } .ds-st--late { background: #FF5A4F; color: #111214; } .ds-st--board { background: #FFB21A; color: #111214; } .ds-st--now { border-color: #FFB21A; color: #FFB21A; } .ds-st--ok { border-color: rgba(94,214,141,.45); color: #5ED68D; } .ds-st--done { border-color: #33363C; color: #A2A5AB; } .ds-st--fmt { border-color: #4A4E55; color: #F1F1EE; font-size: 11px; padding: 0 6px; }"
+    },
+    {
+      "name": "Departure Row",
+      "kind": "custom",
+      "refersTo": "panel",
+      "description": "A session as a departure: amber time, uppercase name, hall and status; the next row is tinted amber.",
+      "html": "<div class=\"ds-board\"><div class=\"ds-row\"><div class=\"ds-time\">09:00</div><div class=\"ds-sess\"><b>Registration</b><span><i>Hall A</i> <em class=\"ds-st\">Done</em></span></div></div><div class=\"ds-row ds-row--next\"><div class=\"ds-time\">10:30</div><div class=\"ds-sess\"><b>Opening keynote</b><span><i>Main hall</i> <em class=\"ds-st ds-st--now\">Now</em></span></div></div></div>",
+      "css": ".ds-board { background: #111214; border: 1px solid #33363C; border-radius: 8px; overflow: hidden; color: #F1F1EE; } .ds-row { display: grid; grid-template-columns: 80px 1fr; border-top: 1px solid #33363C; } .ds-row:first-child { border-top: 0; opacity: .6; } .ds-row--next { background: rgba(255,178,26,.06); border-top-color: rgba(255,178,26,.5); } .ds-time { padding: 10px 12px; font: 600 26px/1 'Oswald', 'Arial Narrow', sans-serif; color: #FFB21A; font-variant-numeric: tabular-nums; } .ds-sess { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-left: 1px solid #26292E; } .ds-sess b { font: 600 17px/1.15 'Oswald', 'Arial Narrow', sans-serif; letter-spacing: .03em; text-transform: uppercase; } .ds-sess span { display: flex; gap: 6px; align-items: center; } .ds-sess i { font: normal 500 12px 'Oswald', 'Arial Narrow', sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #A2A5AB; } .ds-st { font: normal 600 12px 'Oswald', 'Arial Narrow', sans-serif; letter-spacing: .1em; text-transform: uppercase; height: 20px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: 3px; border: 1px solid #33363C; color: #A2A5AB; } .ds-st--now { border-color: #FFB21A; color: #FFB21A; }"
+    },
+    {
+      "name": "Split-flap Digits",
+      "kind": "custom",
+      "refersTo": "frame-band",
+      "description": "The Expenses total as flap faces on the steel frame band.",
+      "html": "<div class=\"ds-band\"><div class=\"ds-flap\"><span class=\"ds-f ds-f--u\">RM</span><span class=\"ds-f\">4</span><span class=\"ds-f\">8</span><span class=\"ds-f ds-f--chg\">2</span></div></div>",
+      "css": ".ds-band { display: inline-flex; padding: 14px 16px; border-radius: 10px; background: #2B2E33; box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 8px 20px rgba(0,0,0,.4); } .ds-flap { display: flex; gap: 4px; } .ds-f { width: 44px; height: 64px; display: grid; place-items: center; border-radius: 5px; background: linear-gradient(#26292E 0 49%, #0B0C0D 49% 51%, #1E2024 51%); box-shadow: 0 2px 3px rgba(0,0,0,.5); font: 600 46px/1 'Oswald', 'Arial Narrow', sans-serif; color: #F1F1EE; font-variant-numeric: tabular-nums; } .ds-f--u { width: 34px; font-size: 26px; color: #A2A5AB; } .ds-f--chg { color: #FFB21A; }"
+    },
+    {
+      "name": "View Tabs",
+      "kind": "nav",
+      "refersTo": "view-tab-active",
+      "description": "Segmented view switcher; the active tab is amber on Hover.",
+      "html": "<div class=\"ds-tabs\"><button class=\"ds-tab ds-on\">Board</button><button class=\"ds-tab\">Now</button><button class=\"ds-tab\">Venue</button><button class=\"ds-tab\">Packing</button></div>",
+      "css": ".ds-tabs { display: inline-flex; gap: 2px; padding: 3px; background: #1E2024; border: 1px solid #33363C; border-radius: 8px; } .ds-tab { height: 30px; padding: 0 14px; border: 0; border-radius: 5px; background: transparent; color: #A2A5AB; font: 500 14px 'Oswald', 'Arial Narrow', sans-serif; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; } .ds-tab:hover { color: #F1F1EE; } .ds-tab.ds-on { background: #2F3237; color: #FFB21A; } .ds-tab:focus-visible { outline: 2px solid #FFB21A; outline-offset: 2px; }"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A board-black well with an amber caret and amber focus border.",
+      "html": "<label class=\"ds-field\">Session name<input placeholder=\"Opening keynote\"></label>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 6px; font: 12px Inter, system-ui, sans-serif; color: #A2A5AB; padding: 12px; background: #1E2024; } .ds-field input { height: 40px; padding: 0 12px; border: 1px solid #4A4E55; border-radius: 6px; background: #111214; color: #F1F1EE; font-size: 14px; outline: 0; caret-color: #FFB21A; } .ds-field input::placeholder { color: #A2A5AB; } .ds-field input:focus { border-color: #FFB21A; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Departures Board",
+    "overview": "Two surfaces of Note Your Mind, Expenses and Day notes, live in one world: a matte black station board read from across a concourse. Numbers and times are the loudest things on screen, set in white or amber condensed Oswald; everything else is quiet dark faces, hairline rules and dim Inter text. Expenses shows the month total as split-flap digits and the month as a calendar of flap faces. Day notes shows the day's programme as departures: each session gets a big amber time, an uppercase name and a flight-style status.\n\nThe world is dark in both site themes (`color-scheme: dark`); it does not follow the app's light/dark toggle. Density is that of an operations board: tight rows, tabular numerals and hairline dividers rather than cards and shadows. Colour is signal, never decoration. Amber means time, now, next, selection and change. Green means done, earned or complete. Red means late or something going wrong.\n\nThe rest of the app (Board/kanban, All notes, the sidebar, sign-in) still uses the older app theme in `frontend/src/styles.css`. It sits outside this world, and this file does not define tokens for it. The two worlds meet at the content area, which `App.vue` paints board-black (#111214) whenever Expenses or the Day notes list is showing.",
+    "keyCharacteristics": [
+      "Matte board, dark faces, hairline lines; depth comes from tone, not shadow.",
+      "Oswald, uppercase and tracked, for every number, time, name, status and label; Inter for anything a person typed.",
+      "Amber is the single accent and always means time or attention.",
+      "Status is shown with rings and outlined tags, never with full-width coloured bars.",
+      "The split-flap face (a lighter top half, a dark hinge line and a darker bottom half) is the signature form."
+    ],
+    "rules": [
+      { "name": "The Amber Means Time Rule", "body": "Amber marks time, now, next, selection or change. A waiting count stays amber until every item is done, and only then turns green.", "section": "colors" },
+      { "name": "The Red Is Late Rule", "body": "Late Red is reserved for lateness. Format tags (Combined, Split) are neutral outlined tags, and errors use the softer Error Coral.", "section": "colors" },
+      { "name": "The Printed Board Rule", "body": "Anything the board prints (numbers, times, names, statuses, column headers) is Oswald, uppercase and tracked, with `tabular-nums` on numbers. Anything a person wrote stays in sentence-case Inter.", "section": "typography" },
+      { "name": "The Flat Board Rule", "body": "Tiles, rows and cards rest flat on the board. A shadow means the element floats (dialog, menu, toast, sheet) or is a physical flap.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do set every time in amber Oswald with `tabular-nums`, from 16px list times up to the 52px next-session time.",
+      "Do show entry state with the ring on a dark Face tile: amber while waiting, green when done, red when late.",
+      "Do keep counts and progress amber until they are complete, then green.",
+      "Do use the 2px amber outline (2px offset) for every focus-visible state.",
+      "Do keep the world dark in both site themes and paint the host content area #111214 when a board surface shows.",
+      "Do honour `prefers-reduced-motion`: drop transitions and flap animations."
+    ],
+    "donts": [
+      "Don't colour entries or rows with full-width bright bars; the board shows state with rings, outlined tags and tints.",
+      "Don't use Late Red for anything except lateness; format tags are neutral and errors use Error Coral (#FF8A80).",
+      "Don't put a shadow on resting tiles, rows or cards; shadows belong only to floating layers and flap faces.",
+      "Don't set user-written text in Oswald or uppercase.",
+      "Don't extend these tokens to the kanban Board, All notes, sidebar or auth screens without a deliberate redesign; they still use the older app theme."
+    ]
+  }
+}
