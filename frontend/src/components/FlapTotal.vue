@@ -1,5 +1,5 @@
 <template>
-  <div class="flap" :class="{ 'flap--sm': small }" role="img" :aria-label="`RM ${money(cents)}`">
+  <div class="flap" :class="{ 'flap--sm': small, 'flap--earn': earn }" role="img" :aria-label="`RM ${money(cents)}`">
     <span v-for="(ch, i) in chars" :key="`${i}-${gen[i] || 0}`" class="flap-f"
       :class="[kind(ch), { 'flap-f--chg': changed.has(i), 'flap-f--anim': animating.has(i) }]"
       :style="{ '--i': i }" aria-hidden="true">{{ ch }}</span>
@@ -12,7 +12,7 @@
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { money } from '../expenses'
 
-const props = defineProps({ cents: { type: Number, default: 0 }, small: Boolean })
+const props = defineProps({ cents: { type: Number, default: 0 }, small: Boolean, earn: Boolean })
 
 const chars = computed(() => ('RM' + money(props.cents)).split(''))
 const gen = ref({})
@@ -50,7 +50,8 @@ onUnmounted(() => clearTimeout(timer))
 }
 .flap-f--unit { width: 34px; font-size: 26px; color: var(--fx-dim); }
 .flap-f--sep { width: 18px; background: none; box-shadow: none; font-size: 40px; align-self: flex-end; height: auto; }
-.flap-f--chg { color: var(--fx-amber); }
+.flap--earn .flap-f:not(.flap-f--unit) { color: var(--fx-earn); }
+.flap-f--chg, .flap--earn .flap-f--chg { color: var(--fx-amber); }
 .flap--sm { gap: 3px; }
 .flap--sm .flap-f { width: 26px; height: 40px; font-size: 28px; border-radius: 4px; }
 .flap--sm .flap-f--unit { width: 22px; font-size: 16px; }

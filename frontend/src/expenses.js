@@ -61,3 +61,14 @@ export function entryTime(createdAt) {
   const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(createdAt) ? createdAt : createdAt.replace(' ', 'T') + 'Z')
   return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TIME_ZONE })
 }
+
+// "2026-11-23" → "23 Nov"
+export function shortDay(day) {
+  return new Date(day + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+}
+
+// Whole days from one YYYY-MM-DD to another
+export const daysBetween = (from, to) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 864e5)
+
+// Owed jobs older than this many days are flagged in the owed list
+export const OWED_OLD_DAYS = 7

@@ -87,6 +87,31 @@ export const SCHEMA = [
     updated_at   DATETIME DEFAULT CURRENT_TIMESTAMP
   )`,
   'CREATE INDEX IF NOT EXISTS idx_expenses_user_day ON expenses (user_id, day)',
+  // Income from work: one row per job. `day` is the day worked (what the month total counts);
+  // `status` is 'owed' until the money arrives, then 'paid' with the day it was paid.
+  `CREATE TABLE IF NOT EXISTS income (
+    id           INTEGER  PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER  NOT NULL,
+    day          TEXT     NOT NULL,
+    amount_cents INTEGER  NOT NULL,
+    details      TEXT     NOT NULL DEFAULT '',
+    status       TEXT     NOT NULL DEFAULT 'owed',
+    paid_day     TEXT     DEFAULT NULL,
+    source       TEXT     NOT NULL DEFAULT 'web',
+    raw_text     TEXT     DEFAULT NULL,
+    tg_update_id INTEGER  DEFAULT NULL UNIQUE,
+    seen         INTEGER  NOT NULL DEFAULT 1,
+    deleted_at   DATETIME DEFAULT NULL,
+    created_at   DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at   DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_income_user_day ON income (user_id, day)',
+  'CREATE INDEX IF NOT EXISTS idx_income_user_status ON income (user_id, status)',
+  // Telegram updates already handled, so a resent message or command runs only once
+  `CREATE TABLE IF NOT EXISTS tg_updates (
+    update_id  INTEGER  PRIMARY KEY,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`,
 ]
 
 // On Vercel the filesystem is read-only, so a database URL is required there

@@ -1,6 +1,10 @@
 <template>
-  <div class="exp" :class="{ 'exp--phone': isPhone }">
+  <div class="exp" :class="{ 'exp--phone': isPhone, 'exp--earn': earned }">
     <div class="exp-nav">
+      <div class="seg" role="group" aria-label="Show spending or earnings">
+        <button type="button" class="seg-btn" :class="{ on: !earned }" :aria-pressed="!earned" @click="setMode('spent')">Spent</button>
+        <button type="button" class="seg-btn seg-btn--earn" :class="{ on: earned }" :aria-pressed="earned" @click="setMode('earned')">Earned</button>
+      </div>
       <div class="month">
         <button type="button" class="nbtn" aria-label="Previous month" @click="goMonth(-1)">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>
@@ -10,7 +14,9 @@
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>
         </button>
       </div>
-      <button v-if="!isPhone" type="button" class="today-btn" :disabled="month === todayMonth && selected === today" @click="goToday">Today</button>
+      <button v-if="earned" type="button" class="owed-btn" @click="owedOpen = true">Owed list</button>
+      <button v-if="!isPhone" type="button" class="today-btn" :class="{ 'today-btn--after': earned }"
+        :disabled="month === todayMonth && selected === today" @click="goToday">Today</button>
     </div>
 
     <div v-if="loadError" class="exp-err" role="alert">
@@ -19,8 +25,37 @@
     </div>
 
     <template v-else>
-      <!-- Month total -->
-      <section class="band" aria-label="Month total">
+      <!-- Month earnings (Earned) -->
+      <section v-if="earned" class="band" aria-label="Month earnings">
+        <div class="band-row">
+          <FlapTotal :key="`e-${month}`" :cents="earnTotal" :small="isPhone" earn />
+          <div class="band-say">
+            <b>{{ monthShort }} earned</b>
+            <span v-if="loading && !incRows.length">Loading…</span>
+            <span v-else-if="!earnTotal">No work recorded yet</span>
+            <span v-else>{{ workDays }} work day{{ workDays === 1 ? '' : 's' }} · RM {{ money(Math.round(earnTotal / workDays)) }} a day</span>
+          </div>
+          <dl v-if="earnTotal" class="band-split">
+            <dt class="c-earn">Paid</dt><dd>{{ money(paidTotal) }}</dd>
+            <dt class="c-earn"><button type="button" class="owed-link" @click="owedOpen = true">Owed</button></dt><dd>{{ money(owedTotal) }}</dd>
+          </dl>
+        </div>
+        <div class="bar" :class="{ 'bar--grow': earnTotal }" role="img"
+          :aria-label="earnTotal ? `Paid ${earnPct.paid}%, owed ${earnPct.owed}%` : 'No earnings yet'">
+          <template v-if="earnTotal">
+            <span v-show="paidTotal" class="bg-earn" :style="{ flexGrow: paidTotal }"></span>
+            <span v-show="owedTotal" class="bg-owed" :style="{ flexGrow: owedTotal }"></span>
+          </template>
+        </div>
+        <ul v-if="earnTotal" class="legend">
+          <li><i class="bg-earn"></i>Paid<b>{{ earnPct.paid }}%</b></li>
+          <li><i class="bg-owed"></i>Owed<b>{{ earnPct.owed }}%</b></li>
+          <li class="legend-net">Earned − spent<b :class="{ 'c-earn': earnTotal >= monthTotal }">{{ earnTotal >= monthTotal ? '' : '−' }}RM {{ money(Math.abs(earnTotal - monthTotal)) }}</b></li>
+        </ul>
+      </section>
+
+      <!-- Month total (Spent) -->
+      <section v-else class="band" aria-label="Month total">
         <div class="band-row">
           <FlapTotal :key="month" :cents="monthTotal" :small="isPhone" />
           <div class="band-say">
@@ -44,18 +79,27 @@
         </div>
         <ul v-if="monthTotal" class="legend">
           <li v-for="c in CATEGORIES" :key="c.id"><i :class="`bg-${c.id}`"></i>{{ c.label }}<b>{{ pct(c.id) }}%</b></li>
+          <li v-if="earnTotal" class="legend-net">Earned this month<b class="c-earn">RM {{ money(earnTotal) }}</b></li>
         </ul>
       </section>
 
       <div class="body">
         <!-- Calendar -->
-        <div class="cal" role="grid" :aria-label="`Spending in ${monthName(month)}`">
+        <div class="cal" role="grid" :aria-label="`${earned ? 'Earnings' : 'Spending'} in ${monthName(month)}`">
           <div class="cal-row" role="row">
             <span v-for="d in WEEKDAYS" :key="d" class="dow" role="columnheader" :aria-label="d">{{ isPhone ? d[0] : d }}</span>
           </div>
           <div v-for="(week, w) in weeks" :key="w" class="cal-row" role="row">
             <template v-for="(cell, i) in week" :key="i">
               <span v-if="!cell" class="cell cell--blank" role="gridcell"></span>
+              <button v-else-if="earned" type="button" role="gridcell" class="cell"
+                :class="[cell.work && !cell.future ? `cell--${cell.work}` : '', { 'cell--fut': cell.future, 'cell--today': cell.key === today,
+                  'cell--sel': cell.key === selected && !(isPhone && !sheetOpen), 'cell--lamp': cell.incUnseen }]"
+                :disabled="cell.future" :aria-selected="cell.key === selected" :aria-label="cellLabel(cell)"
+                @click="openDay(cell.key)">
+                <span class="cell-d">{{ cell.d }}</span>
+                <span v-if="cell.earn" class="cell-amt"><small v-if="!isPhone">RM</small>{{ Math.round(cell.earn / 100) }}</span>
+              </button>
               <button v-else type="button" role="gridcell" class="cell"
                 :class="{ 'cell--fut': cell.future, 'cell--today': cell.key === today, 'cell--sel': cell.key === selected && !(isPhone && !sheetOpen),
                   'cell--hi': cell.total >= HEAVY_CENTS, 'cell--lamp': cell.unseen }"
@@ -71,25 +115,30 @@
 
         <!-- Day panel: beside the calendar on wide screens -->
         <div v-if="!isPhone" class="panel">
-          <ExpenseDayPanel :day="selected" :entries="dayEntries" :fresh="fresh" :month-empty="!rows.length && !loading"
+          <IncomeDayPanel v-if="earned" :day="selected" :entries="dayJobs" :fresh="freshInc" :month-empty="!incRows.length && !loading"
+            :telegram="telegram" autofocus :on-add="addIncome" :on-update="updateIncome" :on-remove="removeIncome" :on-mark-paid="markPaid" />
+          <ExpenseDayPanel v-else :day="selected" :entries="dayEntries" :fresh="fresh" :month-empty="!rows.length && !loading"
             :telegram="telegram" autofocus :on-add="addExpense" :on-update="updateExpense" :on-remove="removeExpense" />
         </div>
       </div>
 
       <!-- Phone: + for today, and the day panel as a bottom sheet -->
       <template v-if="isPhone">
-        <button v-show="!sheetOpen" type="button" class="fab" aria-label="Add an expense for today" @click="goToday(true)">
+        <button v-show="!sheetOpen" type="button" class="fab" :class="{ 'fab--earn': earned }"
+          :aria-label="earned ? 'Add a job for today' : 'Add an expense for today'" @click="goToday(true)">
           <svg width="22" height="22" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 2.5v9M2.5 7h9"/></svg>
         </button>
         <Teleport to="body">
           <Transition name="sheet">
             <div v-if="sheetOpen" class="sheet-wrap exp-vars" @keydown.esc="sheetOpen = false">
               <div class="sheet-dim" @click="sheetOpen = false"></div>
-              <div class="sheet" role="dialog" aria-modal="true" :aria-label="`Expenses on ${selected}`"
+              <div class="sheet" role="dialog" aria-modal="true" :aria-label="`${earned ? 'Work' : 'Expenses'} on ${dayTitle(selected)}`"
                 :style="{ transform: drag > 0 ? `translateY(${drag}px)` : null }">
                 <button type="button" class="grab" aria-label="Close" @click="sheetOpen = false"
                   @touchstart.passive="dragStart" @touchmove.passive="dragMove" @touchend="dragEnd"></button>
-                <ExpenseDayPanel :day="selected" :entries="dayEntries" :fresh="fresh" :month-empty="!rows.length && !loading"
+                <IncomeDayPanel v-if="earned" :day="selected" :entries="dayJobs" :fresh="freshInc" :month-empty="!incRows.length && !loading"
+                  :telegram="telegram" :autofocus="sheetFocus" :on-add="addIncome" :on-update="updateIncome" :on-remove="removeIncome" :on-mark-paid="markPaid" />
+                <ExpenseDayPanel v-else :day="selected" :entries="dayEntries" :fresh="fresh" :month-empty="!rows.length && !loading"
                   :telegram="telegram" :autofocus="sheetFocus" :on-add="addExpense" :on-update="updateExpense" :on-remove="removeExpense" />
               </div>
             </div>
@@ -97,6 +146,8 @@
         </Teleport>
       </template>
     </template>
+
+    <OwedList v-if="owedOpen" :notify="notify" @close="owedOpen = false" @changed="load({ quiet: true })" />
   </div>
 </template>
 
@@ -106,8 +157,21 @@ import { api, errorMessage } from '../api'
 import { CATEGORIES, HEAVY_CENTS, money, todayKL, shiftMonth, daysInMonth, firstWeekday, dayKey, monthName, dayTitle } from '../expenses'
 import FlapTotal from './FlapTotal.vue'
 import ExpenseDayPanel from './ExpenseDayPanel.vue'
+import IncomeDayPanel from './IncomeDayPanel.vue'
+import OwedList from './OwedList.vue'
 
 const props = defineProps({ notify: { type: Function, required: true } })
+
+// Spent / Earned: the whole page shows one side, remembered between visits
+const MODE_KEY = 'nym_money_mode'
+const mode = ref((() => { try { return localStorage.getItem(MODE_KEY) === 'earned' ? 'earned' : 'spent' } catch { return 'spent' } })())
+const earned = computed(() => mode.value === 'earned')
+function setMode(m) {
+  if (mode.value === m) return
+  mode.value = m
+  try { localStorage.setItem(MODE_KEY, m) } catch { /* ignore */ }
+}
+const owedOpen = ref(false)
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -120,6 +184,8 @@ const loading = ref(true)
 const loadError = ref('')
 const telegram = ref(false)
 const fresh = ref(new Set()) // Telegram entries to light up until their day is opened
+const incRows = ref([])
+const freshInc = ref(new Set())
 
 // ── Phone layout ──
 const mq = window.matchMedia('(max-width: 860px)')
@@ -156,15 +222,37 @@ const byDay = computed(() => {
   for (const e of rows.value) (m[e.day] ||= []).push(e)
   return m
 })
+
+// ── Earnings ──
+const earnTotal = computed(() => incRows.value.reduce((s, j) => s + j.amount_cents, 0))
+const paidTotal = computed(() => incRows.value.filter(j => j.status === 'paid').reduce((s, j) => s + j.amount_cents, 0))
+const owedTotal = computed(() => earnTotal.value - paidTotal.value)
+const incByDay = computed(() => {
+  const m = {}
+  for (const j of incRows.value) (m[j.day] ||= []).push(j)
+  return m
+})
+const workDays = computed(() => Object.keys(incByDay.value).length)
+const earnPct = computed(() => {
+  const paid = earnTotal.value ? Math.round(paidTotal.value * 100 / earnTotal.value) : 0
+  return { paid, owed: earnTotal.value ? 100 - paid : 0 }
+})
+const dayJobs = computed(() =>
+  [...(incByDay.value[selected.value] || [])].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id))
 const weeks = computed(() => {
   const cells = Array(firstWeekday(month.value)).fill(null)
   for (let d = 1; d <= dim.value; d++) {
     const key = dayKey(month.value, d)
     const list = byDay.value[key] || []
+    const jobs = incByDay.value[key] || []
+    const owed = jobs.some(j => j.status === 'owed'), paid = jobs.some(j => j.status === 'paid')
     cells.push({
       d, key, future: key > today.value, past: key < today.value,
       total: list.reduce((s, e) => s + e.amount_cents, 0),
       unseen: list.some(e => fresh.value.has(e.id)),
+      earn: jobs.reduce((s, j) => s + j.amount_cents, 0),
+      work: owed && paid ? 'mix' : owed ? 'owed' : paid ? 'paid' : null,
+      incUnseen: jobs.some(j => freshInc.value.has(j.id)),
     })
   }
   while (cells.length % 7) cells.push(null)
@@ -176,6 +264,11 @@ const dayEntries = computed(() =>
 function cellLabel(c) {
   const base = dayTitle(c.key)
   if (c.future) return `${base}, not yet`
+  if (earned.value) {
+    if (!c.earn) return `${base}, no work`
+    const state = c.work === 'paid' ? 'paid' : c.work === 'owed' ? 'not paid yet' : 'partly paid'
+    return `${base}, earned RM ${money(c.earn)}, ${state}${c.incUnseen ? ', new from Telegram' : ''}`
+  }
   return `${base}, ${c.total ? `RM ${money(c.total)}` : 'no spending'}${c.unseen ? ', new from Telegram' : ''}`
 }
 
@@ -186,18 +279,30 @@ async function load({ quiet = false } = {}) {
   const m = month.value
   if (!quiet) { loading.value = true; loadError.value = '' }
   try {
-    const { data } = await api.get('/api/expenses', { params: { month: m } })
+    const [{ data }, { data: inc }] = await Promise.all([
+      api.get('/api/expenses', { params: { month: m } }),
+      api.get('/api/income', { params: { month: m } }),
+    ])
     if (seq !== loadSeq) return
     const known = new Set(rows.value.map(e => e.id))
-    const arrived = quiet ? data.data.filter(e => !known.has(e.id) && e.source === 'telegram') : []
+    const knownInc = new Set(incRows.value.map(j => j.id))
+    const arrived = quiet ? data.data.filter(e => !known.has(e.id) && e.source === 'telegram').length : 0
+    const arrivedInc = quiet ? inc.data.filter(j => !knownInc.has(j.id) && j.source === 'telegram').length : 0
     rows.value = data.data
+    incRows.value = inc.data
     telegram.value = !!data.telegram
     if (data.today && data.today !== today.value) today.value = data.today
     // Unseen Telegram entries light up until their day is opened
     const f = new Set(fresh.value)
     for (const e of data.data) if (e.seen === 0) f.add(e.id)
     fresh.value = f
-    if (arrived.length) props.notify(`${arrived.length} new expense${arrived.length > 1 ? 's' : ''} from Telegram`)
+    const fi = new Set(freshInc.value)
+    for (const j of inc.data) if (j.seen === 0) fi.add(j.id)
+    freshInc.value = fi
+    const parts = []
+    if (arrived) parts.push(`${arrived} new expense${arrived > 1 ? 's' : ''}`)
+    if (arrivedInc) parts.push(`${arrivedInc} new job${arrivedInc > 1 ? 's' : ''}`)
+    if (parts.length) props.notify(`${parts.join(' and ')} from Telegram`)
     markSeenSoon()
   } catch (err) {
     if (seq !== loadSeq) return
@@ -222,19 +327,23 @@ function markSeenSoon() {
   clearTimeout(seenTimer)
   const day = selected.value
   if (isPhone.value && !sheetOpen.value) return
-  const unseen = (byDay.value[day] || []).filter(e => e.seen === 0)
+  // Only the side on screen: a lamp on the other side stays until you look at it there
+  const isEarn = earned.value
+  const list = isEarn ? incRows : rows
+  const unseen = ((isEarn ? incByDay : byDay).value[day] || []).filter(e => e.seen === 0)
   if (!unseen.length) return
   seenTimer = setTimeout(async () => {
     try {
-      await api.post('/api/expenses/seen', { day })
-      rows.value = rows.value.map(e => (e.day === day && e.seen === 0 ? { ...e, seen: 1 } : e))
+      await api.post(isEarn ? '/api/income/seen' : '/api/expenses/seen', { day })
+      list.value = list.value.map(e => (e.day === day && e.seen === 0 ? { ...e, seen: 1 } : e))
     } catch { /* try again next time the day is opened */ }
   }, 1500)
 }
 function dimFresh(day) {
   const ids = new Set((byDay.value[day] || []).filter(e => e.seen === 1).map(e => e.id))
-  if (!ids.size) return
-  fresh.value = new Set([...fresh.value].filter(id => !ids.has(id)))
+  if (ids.size) fresh.value = new Set([...fresh.value].filter(id => !ids.has(id)))
+  const incIds = new Set((incByDay.value[day] || []).filter(j => j.seen === 1).map(j => j.id))
+  if (incIds.size) freshInc.value = new Set([...freshInc.value].filter(id => !incIds.has(id)))
 }
 
 // ── Navigation ──
@@ -254,9 +363,12 @@ function openDay(key) {
   if (isPhone.value) { sheetFocus.value = false; sheetOpen.value = true }
 }
 
+watch(mode, () => { dimFresh(selected.value); markSeenSoon() })
 watch(month, m => {
   rows.value = []
   fresh.value = new Set()
+  incRows.value = []
+  freshInc.value = new Set()
   if (!selected.value.startsWith(m)) selected.value = m === todayMonth.value ? today.value : dayKey(m, 1)
   load()
 })
@@ -311,6 +423,53 @@ async function restoreExpense(entry) {
   } catch (err) { props.notify(errorMessage(err, 'Couldn’t restore that expense.'), 'err') }
 }
 
+// ── Earnings changes ──
+function upsertInc(row) {
+  const i = incRows.value.findIndex(j => j.id === row.id)
+  if (i === -1) incRows.value = [...incRows.value, row]
+  else incRows.value = incRows.value.map(j => (j.id === row.id ? row : j))
+}
+
+async function addIncome(payload) {
+  try {
+    const { data } = await api.post('/api/income', { ...payload, day: selected.value })
+    if (data.data.day.startsWith(month.value)) upsertInc(data.data)
+    return true
+  } catch (err) { props.notify(errorMessage(err, 'Couldn’t add that job.'), 'err'); return false }
+}
+
+async function updateIncome(id, patch) {
+  try {
+    const { data } = await api.put(`/api/income/${id}`, patch)
+    upsertInc(data.data)
+    return true
+  } catch (err) { props.notify(errorMessage(err, 'Couldn’t save that change.'), 'err'); return false }
+}
+
+async function markPaid(job) {
+  const ok = await updateIncome(job.id, { status: 'paid', amount_cents: job.amount_cents, details: job.details })
+  if (ok) props.notify(`Marked paid · RM ${money(job.amount_cents)}`, 'ok',
+    { label: 'Undo', run: () => updateIncome(job.id, { status: 'owed', amount_cents: job.amount_cents, details: job.details }) })
+}
+
+async function removeIncome(job) {
+  incRows.value = incRows.value.filter(j => j.id !== job.id)
+  try {
+    await api.delete(`/api/income/${job.id}`)
+    props.notify(`Deleted · RM ${money(job.amount_cents)}`, 'ok', { label: 'Undo', run: () => restoreIncome(job) })
+  } catch (err) {
+    upsertInc(job)
+    props.notify(errorMessage(err, 'Couldn’t delete that job.'), 'err')
+  }
+}
+
+async function restoreIncome(job) {
+  try {
+    const { data } = await api.put(`/api/income/${job.id}/restore`)
+    if (data.data.day.startsWith(month.value)) upsertInc(data.data)
+  } catch (err) { props.notify(errorMessage(err, 'Couldn’t restore that job.'), 'err') }
+}
+
 onMounted(() => {
   load()
   mq.addEventListener('change', onMq)
@@ -332,6 +491,8 @@ onUnmounted(() => {
   --fx-hover: #2F3237; --fx-line: #33363C; --fx-line2: #4A4E55;
   --fx-text: #F1F1EE; --fx-dim: #A2A5AB; --fx-amber: #FFB21A; --fx-error: #FF8A80;
   --fx-food: #FFB21A; --fx-needs: #6CC6EE; --fx-wants: #FF5A36;
+  /* Money in: green. A paid day is a green flap, lighter on top, darker below */
+  --fx-earn: #5ED68D; --fx-earn-hi: #93EBB5; --fx-earn-lo: #43B872; --fx-earn-hinge: #1F5C38; --fx-earn-ink: #0E1A12;
   --fx-display: 'Oswald', 'Arial Narrow', sans-serif;
   color-scheme: dark;
 }
@@ -358,6 +519,20 @@ onUnmounted(() => {
   background: transparent; color: var(--fx-text); font-size: 13px; font-weight: 600;
 }
 .today-btn:disabled { opacity: .4; cursor: default; }
+.today-btn--after { margin-left: 0; }
+
+/* Spent / Earned switch */
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; border: 1px solid var(--fx-line2); }
+.seg-btn { height: 26px; padding: 0 13px; border: 0; border-radius: 6px; background: none; color: var(--fx-dim); font-size: 12.5px; font-weight: 600; }
+.seg-btn:hover:not(.on) { color: var(--fx-text); }
+.seg-btn.on { background: var(--fx-text); color: var(--fx-board); }
+.seg-btn--earn.on { background: var(--fx-earn); color: var(--fx-earn-ink); }
+.owed-btn {
+  margin-left: auto; height: 32px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--fx-earn);
+  background: transparent; color: var(--fx-earn); font-size: 13px; font-weight: 600;
+}
+.owed-btn:hover { background: rgba(94, 214, 141, .12); }
+.seg-btn:focus-visible, .owed-btn:focus-visible, .owed-link:focus-visible { outline: 2px solid var(--fx-amber); outline-offset: 2px; }
 .nbtn:focus-visible, .today-btn:focus-visible, .cell:focus-visible, .fab:focus-visible, .grab:focus-visible { outline: 2px solid var(--fx-amber); outline-offset: 2px; }
 
 .exp-err { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 24px; border-radius: 10px; background: var(--fx-frame); }
@@ -377,6 +552,14 @@ onUnmounted(() => {
 .band-split dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .c-food { color: var(--fx-food); } .c-needs { color: var(--fx-needs); } .c-wants { color: var(--fx-wants); }
 .bg-food { background: var(--fx-food); } .bg-needs { background: var(--fx-needs); } .bg-wants { background: var(--fx-wants); }
+.c-earn { color: var(--fx-earn); }
+.bg-earn { background: var(--fx-earn); }
+.bg-owed { background: repeating-linear-gradient(135deg, var(--fx-earn) 0 3px, transparent 3px 7px); box-shadow: inset 0 0 0 1px var(--fx-earn); }
+.owed-link {
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit;
+  text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer;
+}
+.legend-net { margin-left: auto; }
 .bar { display: flex; gap: 3px; height: 10px; border-radius: 5px; overflow: hidden; background: var(--fx-hinge); }
 .bar span { display: block; flex-basis: 0; min-width: 4px; }
 @media (prefers-reduced-motion: no-preference) {
@@ -408,7 +591,19 @@ onUnmounted(() => {
 .cell-amt small { font-size: 15px; }
 .cell--hi .cell-amt { color: var(--fx-amber); }
 .cell-zero { text-align: right; font-size: 20px; line-height: 1; }
+/* Earned: a paid day is a green flap; owed has only a green edge; a day with both is split corner to corner */
+.cell--paid, .cell--mix { background: linear-gradient(var(--fx-earn-hi) 0 49.5%, var(--fx-earn-hinge) 49.5% 50.5%, var(--fx-earn-lo) 50.5%); }
+.cell--paid .cell-d, .cell--paid .cell-amt, .cell--mix .cell-d { color: var(--fx-earn-ink); }
+.cell--owed { box-shadow: inset 0 0 0 1.5px var(--fx-earn); }
+.cell--owed .cell-amt, .cell--mix .cell-amt { color: var(--fx-earn); }
+.cell--mix {
+  background: linear-gradient(135deg, transparent 0 50%, var(--fx-face) 50%),
+    linear-gradient(var(--fx-earn-hi) 0 49.5%, var(--fx-earn-hinge) 49.5% 50.5%, var(--fx-earn-lo) 50.5%);
+  box-shadow: inset 0 0 0 1.5px var(--fx-earn);
+}
+.cell--today.cell--paid .cell-d, .cell--today.cell--mix .cell-d { color: var(--fx-earn-ink); text-decoration: underline; text-underline-offset: 2px; }
 .cell--sel { box-shadow: 0 0 0 2px var(--fx-amber); }
+.cell--sel.cell--owed, .cell--sel.cell--mix { box-shadow: inset 0 0 0 1.5px var(--fx-earn), 0 0 0 2px var(--fx-amber); }
 .cell--lamp::after {
   content: ""; position: absolute; right: 7px; top: 7px; width: 6px; height: 6px; border-radius: 50%;
   background: var(--fx-amber); box-shadow: 0 0 0 3px rgba(255, 178, 26, .25);
@@ -436,6 +631,10 @@ onUnmounted(() => {
   width: 56px; height: 56px; border-radius: 50%; border: 0; display: grid; place-items: center;
   background: var(--fx-amber); color: var(--fx-board); box-shadow: 0 10px 24px rgba(0, 0, 0, .5);
 }
+.fab--earn { background: var(--fx-earn); color: var(--fx-earn-ink); }
+.exp--phone .exp-nav { flex-wrap: wrap; gap: 8px 10px; }
+.exp--phone .seg { order: 2; }
+.exp--phone .owed-btn { order: 3; height: 30px; }
 </style>
 
 <style>

@@ -284,10 +284,10 @@ const navItems = computed(() => [
   { id: 'day', label: 'Day notes', icon: ICONS.day, count: dayNotes.value.length },
   { id: 'board', label: 'Board', icon: ICONS.board, count: notes.value.length },
   { id: 'list', label: 'All notes', icon: ICONS.list, count: notes.value.length },
-  { id: 'expenses', label: 'Expenses', icon: ICONS.expenses, count: '' },
+  { id: 'expenses', label: 'Money', icon: ICONS.expenses, count: '' },
   { id: 'trash', label: 'Trash', icon: ICONS.trash, count: trash.value.length || '' },
 ])
-const pageTitle = computed(() => ({ day: 'Day notes', board: 'Board', list: 'All notes', expenses: 'Expenses', trash: 'Trash' })[view.value])
+const pageTitle = computed(() => ({ day: 'Day notes', board: 'Board', list: 'All notes', expenses: 'Money', trash: 'Trash' })[view.value])
 
 function go(id) { view.value = id }
 function toggleTag(t) { activeTag.value = activeTag.value === t ? null : t; navOpen.value = false }

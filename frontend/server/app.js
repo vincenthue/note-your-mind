@@ -3,7 +3,7 @@ import cors from 'cors';
 import crypto from 'node:crypto';
 import { Resend } from 'resend';
 import * as db from './db.js';
-import { CATEGORIES, todayKL, isDay, isMonth, formatRM, parseExpenseMessage, cleanExpense } from './expenses.js';
+import { CATEGORIES, todayKL, isDay, isMonth, formatRM, parseExpenseMessage, cleanExpense, cleanIncome, compactDay } from './expenses.js';
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
@@ -457,6 +457,71 @@ app.put('/api/expenses/:id/restore', wrap(async (req, res) => {
   res.json({ success: true, data: await getOwnExpense(req.params.id, req.userId) });
 }));
 
+// ── Income from work ──────────────────────────────
+app.use('/api/income', requireAuth);
+
+const INCOME_COLS = 'id, day, amount_cents, details, status, paid_day, source, seen, created_at';
+const getOwnIncome = (id, userId) =>
+  db.get(`SELECT ${INCOME_COLS} FROM income WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, [id, userId]);
+
+app.get('/api/income', wrap(async (req, res) => {
+  const month = String(req.query.month || todayKL().slice(0, 7));
+  if (!isMonth(month)) return res.status(400).json({ success: false, message: 'Pick a month.' });
+  const rows = await db.all(
+    `SELECT ${INCOME_COLS} FROM income WHERE user_id = ? AND deleted_at IS NULL AND day LIKE ? ORDER BY day, created_at DESC, id DESC`,
+    [req.userId, `${month}-%`]);
+  res.json({ success: true, data: rows, today: todayKL() });
+}));
+
+// Every job still waiting for money, from any month, oldest first
+app.get('/api/income/owed', wrap(async (req, res) => {
+  const rows = await db.all(
+    `SELECT ${INCOME_COLS} FROM income WHERE user_id = ? AND deleted_at IS NULL AND status = 'owed' ORDER BY day, id`, [req.userId]);
+  res.json({ success: true, data: rows, today: todayKL() });
+}));
+
+app.post('/api/income', wrap(async (req, res) => {
+  const clean = cleanIncome(req.body);
+  if (typeof clean === 'string') return res.status(400).json({ success: false, message: clean });
+  const r = await db.run(
+    'INSERT INTO income (user_id, day, amount_cents, details, status, paid_day, source) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [req.userId, clean.day, clean.amount_cents, clean.details, clean.status, clean.status === 'paid' ? todayKL() : null, 'web']);
+  res.status(201).json({ success: true, data: await getOwnIncome(r.lastInsertRowid, req.userId) });
+}));
+
+app.post('/api/income/seen', wrap(async (req, res) => {
+  if (!isDay(req.body?.day)) return res.status(400).json({ success: false, message: 'Pick a day.' });
+  await db.run('UPDATE income SET seen = 1 WHERE user_id = ? AND day = ? AND seen = 0', [req.userId, req.body.day]);
+  res.json({ success: true });
+}));
+
+app.put('/api/income/:id', wrap(async (req, res) => {
+  const clean = cleanIncome(req.body, { requireDay: false });
+  if (typeof clean === 'string') return res.status(400).json({ success: false, message: clean });
+  // Becoming paid records today as the paid day; going back to owed clears it
+  const r = await db.run(
+    `UPDATE income SET amount_cents = ?, details = ?, status = ?,
+       paid_day = CASE WHEN ? = 'paid' THEN COALESCE(paid_day, ?) ELSE NULL END, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+    [clean.amount_cents, clean.details, clean.status, clean.status, todayKL(), req.params.id, req.userId]);
+  if (r.changes === 0) return res.status(404).json({ success: false, message: 'Job not found' });
+  res.json({ success: true, data: await getOwnIncome(req.params.id, req.userId) });
+}));
+
+app.delete('/api/income/:id', wrap(async (req, res) => {
+  const r = await db.run('UPDATE income SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
+    [req.params.id, req.userId]);
+  if (r.changes === 0) return res.status(404).json({ success: false, message: 'Job not found' });
+  res.json({ success: true });
+}));
+
+app.put('/api/income/:id/restore', wrap(async (req, res) => {
+  const r = await db.run('UPDATE income SET deleted_at = NULL WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL',
+    [req.params.id, req.userId]);
+  if (r.changes === 0) return res.status(404).json({ success: false, message: 'Job not found' });
+  res.json({ success: true, data: await getOwnIncome(req.params.id, req.userId) });
+}));
+
 // ── Telegram bot (owner only) ─────────────────────
 // Telegram calls this for every message sent to the bot. Two checks: the secret token set with
 // setWebhook, and the owner's chat id. Everything finishes before the 200, because a serverless
@@ -485,7 +550,99 @@ async function telegramSummary(ownerId, day) {
   return { grand, lines: CATEGORIES.filter(c => byCat[c]).map(c => `${c}: ${formatRM(byCat[c])}`) };
 }
 
-const HELP_TEXT = '格式：种类_价钱_details\n例如：food_12_mamak\n种类：food / needs / wants\n\n记别的日子：前面加 yyyymmdd_\n例如：20271128_food_12_mamak\n\n/today 今天\n/month 本月\n/undo 删掉最后一笔';
+const owedJobs = ownerId => db.all(
+  "SELECT id, day, amount_cents, details FROM income WHERE user_id = ? AND deleted_at IS NULL AND status = 'owed' ORDER BY day, id", [ownerId]);
+const owedTotal = async ownerId => Number((await db.get(
+  "SELECT COALESCE(SUM(amount_cents), 0) AS t FROM income WHERE user_id = ? AND deleted_at IS NULL AND status = 'owed'", [ownerId])).t);
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const shortDay = day => `${Number(day.slice(8))} ${MONTHS_SHORT[Number(day.slice(5, 7)) - 1]}`;
+
+const HELP_TEXT = '记开销：种类_价钱_details\n例如：food_12_mamak\n种类：food / needs / wants\n\n记做工：work_价钱_工作\n例如：work_80_tuition（记成还没给钱）\n\n记别的日子：前面加 yyyymmdd_\n例如：20271128_food_12_mamak\n\n/today 今天\n/month 本月\n/owed 还没给钱的工\n/paid 标记最后记的那份工给了\n/paid 2 标记 /owed 清单第 2 个给了\n/undo 删掉最后一笔';
+
+async function handleTelegram(ownerId, chatId, text, today, updateId) {
+  const command = text.startsWith('/') ? text.split(/[\s@]/)[0].toLowerCase() : null;
+  const arg = command ? text.slice(command.length).replace(/^@\S+/, '').trim() : '';
+
+  if (command === '/start' || command === '/help') return sendTelegram(chatId, HELP_TEXT);
+
+  if (command === '/today' || command === '/month') {
+    const isToday = command === '/today';
+    const { grand, lines } = await telegramSummary(ownerId, isToday ? today : today.slice(0, 7));
+    const out = [grand ? `${isToday ? '今天' : '本月'}共 ${formatRM(grand)}\n${lines.join('\n')}` : `${isToday ? '今天' : '本月'}还没有开销记录`];
+    if (!isToday) {
+      const e = await db.get(
+        `SELECT COALESCE(SUM(amount_cents), 0) AS earned, COALESCE(SUM(CASE WHEN status = 'owed' THEN amount_cents END), 0) AS owed
+           FROM income WHERE user_id = ? AND deleted_at IS NULL AND day LIKE ?`, [ownerId, `${today.slice(0, 7)}-%`]);
+      if (Number(e.earned)) out.push(`\n本月赚了 ${formatRM(Number(e.earned))}\n还没给 ${formatRM(Number(e.owed))}`);
+    }
+    return sendTelegram(chatId, out.join('\n'));
+  }
+
+  if (command === '/owed') {
+    const jobs = await owedJobs(ownerId);
+    if (!jobs.length) return sendTelegram(chatId, '没有还没给钱的工');
+    const lines = jobs.map((j, i) => `${i + 1}. ${shortDay(j.day)} · ${j.details || '未命名'} · ${formatRM(j.amount_cents)}`);
+    const sum = jobs.reduce((s, j) => s + j.amount_cents, 0);
+    return sendTelegram(chatId, `还没给的：\n${lines.join('\n')}\n共 ${formatRM(sum)}`);
+  }
+
+  if (command === '/paid') {
+    let job;
+    if (arg) {
+      const n = Number(arg);
+      const jobs = await owedJobs(ownerId);
+      if (!Number.isInteger(n) || n < 1 || n > jobs.length)
+        return sendTelegram(chatId, jobs.length ? `没有第 ${arg} 个，先发 /owed 看清单` : '没有还没给钱的工');
+      job = jobs[n - 1];
+    } else {
+      // No number: the job recorded last
+      job = await db.get(
+        `SELECT id, day, amount_cents, details, status FROM income
+          WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`, [ownerId]);
+      if (!job) return sendTelegram(chatId, '还没有记过做工');
+      if (job.status === 'paid')
+        return sendTelegram(chatId, `${compactDay(job.day)}\n最后记的那份工已经是给了的：${job.details || '未命名'} · ${formatRM(job.amount_cents)}`);
+    }
+    await db.run("UPDATE income SET status = 'paid', paid_day = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [today, job.id]);
+    return sendTelegram(chatId, `${compactDay(job.day)}\n已标记给了：${job.details || '未命名'} · ${formatRM(job.amount_cents)}\n还没给的共 ${formatRM(await owedTotal(ownerId))}`);
+  }
+
+  if (command === '/undo') {
+    // The newest bot entry, spending or work (update ids only go up, across both tables)
+    const last = await db.get(
+      `SELECT 'expenses' AS tbl, id, category AS what, details, amount_cents, tg_update_id FROM expenses
+         WHERE user_id = ? AND source = 'telegram' AND deleted_at IS NULL
+       UNION ALL
+       SELECT 'income', id, 'work', details, amount_cents, tg_update_id FROM income
+         WHERE user_id = ? AND source = 'telegram' AND deleted_at IS NULL
+       ORDER BY tg_update_id DESC LIMIT 1`, [ownerId, ownerId]);
+    if (!last) return sendTelegram(chatId, '没有可以删除的记录');
+    await db.run(`UPDATE ${last.tbl === 'income' ? 'income' : 'expenses'} SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?`, [last.id]);
+    return sendTelegram(chatId, `已删除：${last.what} · ${last.details || '未命名'} · ${formatRM(last.amount_cents)}`);
+  }
+
+  if (command) return sendTelegram(chatId, `看不懂这个指令。\n\n${HELP_TEXT}`);
+
+  const parsed = parseExpenseMessage(text, today);
+  if (parsed.error) return sendTelegram(chatId, parsed.error);
+
+  if (parsed.kind === 'work') {
+    await db.run(
+      `INSERT OR IGNORE INTO income (user_id, day, amount_cents, details, status, source, raw_text, tg_update_id, seen)
+       VALUES (?, ?, ?, ?, 'owed', 'telegram', ?, ?, 0)`,
+      [ownerId, parsed.day, parsed.cents, parsed.details, text.slice(0, 300), updateId]);
+    return sendTelegram(chatId, `${compactDay(parsed.day)}\n已记录收入：${parsed.details || '未命名'} · ${formatRM(parsed.cents)}（还没给）\n还没给的共 ${formatRM(await owedTotal(ownerId))}`);
+  }
+
+  await db.run(
+    `INSERT OR IGNORE INTO expenses (user_id, day, amount_cents, category, details, source, raw_text, tg_update_id, seen)
+     VALUES (?, ?, ?, ?, ?, 'telegram', ?, ?, 0)`,
+    [ownerId, parsed.day, parsed.cents, parsed.category, parsed.details, text.slice(0, 300), updateId]);
+  const month = parsed.day.slice(0, 7);
+  const { grand } = await telegramSummary(ownerId, month);
+  const monthLine = month === today.slice(0, 7) ? '本月共' : `${month} 共`;
+  return sendTelegram(chatId, `${compactDay(parsed.day)}\n已记录：${parsed.category} · ${parsed.details || '未命名'} · ${formatRM(parsed.cents)}\n${monthLine} ${formatRM(grand)}`);
+}
 
 app.post('/api/telegram/webhook', wrap(async (req, res) => {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
@@ -499,49 +656,19 @@ app.post('/api/telegram/webhook', wrap(async (req, res) => {
   // Ignore anything that is not a text message from the owner's chat (still 200, or Telegram retries)
   if (!msg?.text || String(msg.chat?.id) !== String(process.env.TELEGRAM_ALLOWED_CHAT_ID)) return res.sendStatus(200);
 
-  const chatId = msg.chat.id;
-  const text = msg.text.trim();
-  const command = text.startsWith('/') ? text.split(/[\s@]/)[0].toLowerCase() : null;
-  const today = todayKL(new Date(msg.date ? msg.date * 1000 : Date.now()));
-
-  if (command === '/start' || command === '/help') {
-    await sendTelegram(chatId, HELP_TEXT);
-  } else if (command === '/today' || command === '/month') {
-    const isToday = command === '/today';
-    const { grand, lines } = await telegramSummary(ownerId, isToday ? today : today.slice(0, 7));
-    await sendTelegram(chatId, grand
-      ? `${isToday ? '今天' : '本月'}共 ${formatRM(grand)}\n${lines.join('\n')}`
-      : `${isToday ? '今天' : '本月'}还没有开销记录`);
-  } else if (command === '/undo') {
-    const last = await db.get(
-      `SELECT id, category, details, amount_cents FROM expenses
-        WHERE user_id = ? AND source = 'telegram' AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`, [ownerId]);
-    if (!last) {
-      await sendTelegram(chatId, '没有可以删除的记录');
-    } else {
-      await db.run('UPDATE expenses SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?', [last.id]);
-      await sendTelegram(chatId, `已删除：${last.category} · ${last.details || '未命名'} · ${formatRM(last.amount_cents)}`);
-    }
-  } else if (command) {
-    await sendTelegram(chatId, `看不懂这个指令。\n\n${HELP_TEXT}`);
-  } else {
-    const parsed = parseExpenseMessage(text, today);
-    if (parsed.error) {
-      await sendTelegram(chatId, parsed.error);
-    } else {
-      // A resent update (same update_id) is ignored, so one message is never stored twice
-      const r = await db.run(
-        `INSERT OR IGNORE INTO expenses (user_id, day, amount_cents, category, details, source, raw_text, tg_update_id, seen)
-         VALUES (?, ?, ?, ?, ?, 'telegram', ?, ?, 0)`,
-        [ownerId, parsed.day, parsed.cents, parsed.category, parsed.details, text.slice(0, 300), update.update_id ?? null]);
-      if (r.changes) {
-        const month = parsed.day.slice(0, 7);
-        const { grand } = await telegramSummary(ownerId, month);
-        const onDay = parsed.day === today ? '' : `（${parsed.day}）`;
-        const monthLine = month === today.slice(0, 7) ? '本月共' : `${month} 共`;
-        await sendTelegram(chatId, `已记录${onDay}：${parsed.category} · ${parsed.details || '未命名'} · ${formatRM(parsed.cents)}\n${monthLine} ${formatRM(grand)}`);
-      }
-    }
+  // Telegram resends an update it thinks failed. Each update is handled once, commands included
+  // (a resent "/paid 2" must not mark a second job). If handling fails, the mark is removed so the retry runs.
+  const updateId = Number.isInteger(update.update_id) ? update.update_id : null;
+  if (updateId !== null) {
+    const r = await db.run('INSERT OR IGNORE INTO tg_updates (update_id) VALUES (?)', [updateId]);
+    if (!r.changes) return res.sendStatus(200);
+  }
+  try {
+    const today = todayKL(new Date(msg.date ? msg.date * 1000 : Date.now()));
+    await handleTelegram(ownerId, msg.chat.id, msg.text.trim(), today, updateId);
+  } catch (err) {
+    if (updateId !== null) await db.run('DELETE FROM tg_updates WHERE update_id = ?', [updateId]).catch(() => {});
+    throw err;
   }
   res.sendStatus(200);
 }));

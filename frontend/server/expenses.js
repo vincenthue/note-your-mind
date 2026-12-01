@@ -49,13 +49,34 @@ export function parseExpenseMessage(text, today = todayKL()) {
     return { error: '格式不对，请用：种类_价钱_details，例如 food_12_mamak' }
   const [rawCategory, rawAmount, ...rest] = parts
   const category = rawCategory.trim().toLowerCase()
-  if (!CATEGORIES.includes(category))
-    return { error: `种类「${rawCategory.trim()}」不对，只能是 food / needs / wants` }
+  if (!CATEGORIES.includes(category) && category !== 'work')
+    return { error: `种类「${rawCategory.trim()}」不对，只能是 food / needs / wants，收入用 work` }
   const cents = parseAmount(rawAmount)
   if (cents === null)
     return { error: `价钱「${rawAmount.trim()}」看不懂，例如 12 或 8.50` }
   const details = rest.join('_').trim().slice(0, 200)
-  return { day, category, cents, details }
+  return { kind: category === 'work' ? 'work' : 'expense', day, category, cents, details }
+}
+
+// "2026-11-26" → "20261126" (the first line of every bot reply)
+export const compactDay = day => day.replaceAll('-', '')
+
+export const INCOME_STATUSES = ['owed', 'paid']
+
+// Website input for a job → clean row fields, or a message saying what is wrong
+export function cleanIncome(body, { requireDay = true } = {}) {
+  const cents = Number.isInteger(body?.amount_cents) ? body.amount_cents : parseAmount(body?.amount)
+  if (!(cents > 0 && cents <= MAX_CENTS)) return 'Enter an amount above RM 0.'
+  const status = String(body?.status ?? 'owed').toLowerCase()
+  if (!INCOME_STATUSES.includes(status)) return 'Pick Owed or Paid.'
+  const details = String(body?.details ?? '').trim().slice(0, 200)
+  const out = { amount_cents: cents, details, status }
+  if (requireDay) {
+    if (!isDay(body?.day)) return 'Pick a day.'
+    if (body.day > todayKL()) return 'You can’t record a day that hasn’t happened yet.'
+    out.day = body.day
+  }
+  return out
 }
 
 // Website input → clean row fields, or a message saying what is wrong
