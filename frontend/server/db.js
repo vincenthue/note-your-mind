@@ -107,6 +107,17 @@ export const SCHEMA = [
   )`,
   'CREATE INDEX IF NOT EXISTS idx_income_user_day ON income (user_id, day)',
   'CREATE INDEX IF NOT EXISTS idx_income_user_status ON income (user_id, status)',
+  // A bot message typed as "12 mamak", waiting for its category button to be tapped
+  `CREATE TABLE IF NOT EXISTS tg_pending (
+    id           INTEGER  PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER  NOT NULL,
+    day          TEXT     NOT NULL,
+    amount_cents INTEGER  NOT NULL,
+    details      TEXT     NOT NULL DEFAULT '',
+    raw_text     TEXT     DEFAULT NULL,
+    done         INTEGER  NOT NULL DEFAULT 0,
+    created_at   DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`,
   // Telegram updates already handled, so a resent message or command runs only once
   `CREATE TABLE IF NOT EXISTS tg_updates (
     update_id  INTEGER  PRIMARY KEY,

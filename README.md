@@ -12,7 +12,7 @@
 - **Secure Accounts** — Token-based sessions, scrypt password hashing, every note scoped to its owner; forgot password via emailed OTP
 - **Expenses** — A month of spending on a split-flap calendar: month total, Food / Needs / Wants split, add, edit and delete with Undo
 - **Work income** — The same Money page switches to Earned: which days you worked, how much, and whether you have been paid (Paid / Owed), with a list of everything still owed
-- **Telegram bot** — The site owner records spending (`food_12_mamak`) and work (`work_80_tuition`) by messaging a private bot; the page updates when you switch back to it
+- **Telegram bot** — The site owner records spending and work by messaging a private bot (`12 mamak`, then tap Food / Needs / Wants / Work); the page updates when you switch back to it
 - **Dark / Light Mode** and a responsive layout for phones
 
 ---
@@ -146,7 +146,9 @@ Applying color only to text looks plain. Using the same color for background and
 
 ## Telegram bot setup
 
-The bot writes straight into one website account. Send it `category_amount_details`, for example `food_12_mamak`, `needs_15.50_grab to campus`, `wants_89_shopee`. To record another day (say you typed it while offline), put the date first as `yyyymmdd`: `20271128_food_12_mamak`. Work goes in as `work_80_tuition` and is recorded as not paid yet. Work can also be booked for a future day, up to a year ahead (`20261205_work_105_vb`); spending cannot. Commands: `/today`, `/month`, `/owed` (numbered list of jobs not paid yet), `/paid 2` (mark number 2 on that list as paid), `/paid` (mark the job you recorded last as paid), `/undo` (deletes the last bot entry), `/help`. Every reply starts with the day it was recorded for, as `yyyymmdd`.
+The bot writes straight into one website account. The quickest way is to send just the amount and details, such as `12 mamak`: the bot answers with buttons (Food, Needs, Wants, Work · not paid, Work · paid, Cancel) and records it when you tap one. The full format works too: `category_amount_details`, for example `food_12_mamak`, `needs_15.50_grab to campus`, `wants_89_shopee`, or `work_80_tuition` for work not paid yet. To record another day (say you typed it while offline), put the date first as `yyyymmdd`: `20271128 12 mamak` or `20271128_food_12_mamak`. Work can also be booked for a future day, up to a year ahead; spending cannot.
+
+Every reply starts with the day it was recorded for, as `yyyymmdd`, and has an **Undo** button; work not paid yet also gets a **已经给了** (paid) button. Commands: `/paid` (every job not paid yet, one button each: tap to mark it paid), `/today`, `/month`, `/undo` (deletes the last bot entry), `/help`.
 
 1. In Telegram, open **@BotFather**, send `/newbot` and follow the steps. Keep the token it gives you private.
 2. Send any message to your new bot, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and copy `message.chat.id`.

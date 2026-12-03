@@ -62,6 +62,22 @@ export function parseExpenseMessage(text, today = todayKL()) {
   return { kind: category === 'work' ? 'work' : 'expense', day, category, cents, details }
 }
 
+// Quick format for the bot's buttons: "[yyyymmdd ]amount[ details]", e.g. "12 mamak", "20261202 105 vb".
+// Returns null when the text isn't in this shape (so the normal format's error is shown instead).
+export function parseQuickMessage(text, today = todayKL()) {
+  const m = String(text ?? '').trim().match(/^(?:(\d{8})\s+)?(?:rm\s*)?(\d{1,6}(?:\.\d{1,2})?)(?:\s+([\s\S]+))?$/i)
+  if (!m) return null
+  let day = today
+  if (m[1]) {
+    day = parseCompactDay(m[1])
+    if (!day) return { error: `日期「${m[1]}」不对，请用 yyyymmdd，例如 20271128` }
+    if (day > latestWorkDay(today)) return { error: `${day} 太远了，做工最多只能记一年后` }
+  }
+  const cents = parseAmount(m[2])
+  if (cents === null) return { error: `价钱「${m[2]}」看不懂，例如 12 或 8.50` }
+  return { day, cents, details: (m[3] || '').trim().slice(0, 200), future: day > today }
+}
+
 // The furthest day a job can be booked for: one year from today
 export function latestWorkDay(today = todayKL()) {
   const d = new Date(today + 'T00:00:00Z')

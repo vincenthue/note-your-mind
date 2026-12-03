@@ -3,7 +3,7 @@ import cors from 'cors';
 import crypto from 'node:crypto';
 import { Resend } from 'resend';
 import * as db from './db.js';
-import { CATEGORIES, todayKL, isDay, isMonth, formatRM, parseExpenseMessage, cleanExpense, cleanIncome, compactDay } from './expenses.js';
+import { CATEGORIES, todayKL, isDay, isMonth, formatRM, parseExpenseMessage, cleanExpense, cleanIncome, compactDay, parseQuickMessage } from './expenses.js';
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
@@ -527,20 +527,27 @@ app.put('/api/income/:id/restore', wrap(async (req, res) => {
 }));
 
 // ── Telegram bot (owner only) ─────────────────────
-// Telegram calls this for every message sent to the bot. Two checks: the secret token set with
+// Telegram calls this for every message and every button tap. Two checks: the secret token set with
 // setWebhook, and the owner's chat id. Everything finishes before the 200, because a serverless
 // function may be frozen as soon as it responds.
-async function sendTelegram(chatId, text) {
+async function tg(method, body) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) return;
+  if (!token) return null;
   try {
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const r = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text, disable_notification: true }),
+      body: JSON.stringify(body),
     });
-  } catch (e) { console.error('Telegram sendMessage failed:', e.message); }
+    return await r.json().catch(() => null);
+  } catch (e) { console.error(`Telegram ${method} failed:`, e.message); return null; }
 }
+const keyboard = buttons => ({ reply_markup: { inline_keyboard: buttons || [] } });
+const sendTelegram = (chatId, text, buttons) =>
+  tg('sendMessage', { chat_id: chatId, text, disable_notification: true, ...(buttons ? keyboard(buttons) : {}) });
+const editTelegram = (chatId, messageId, text, buttons) =>
+  tg('editMessageText', { chat_id: chatId, message_id: messageId, text, ...keyboard(buttons) });
+const btn = (text, data) => ({ text, callback_data: data });
 
 async function telegramSummary(ownerId, day) {
   const month = day.slice(0, 7);
@@ -560,12 +567,65 @@ const owedTotal = async ownerId => Number((await db.get(
   "SELECT COALESCE(SUM(amount_cents), 0) AS t FROM income WHERE user_id = ? AND deleted_at IS NULL AND status = 'owed'", [ownerId])).t);
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const shortDay = day => `${Number(day.slice(8))} ${MONTHS_SHORT[Number(day.slice(5, 7)) - 1]}`;
+const named = d => d || '未命名';
 
-const HELP_TEXT = '记开销：种类_价钱_details\n例如：food_12_mamak\n种类：food / needs / wants\n\n记做工：work_价钱_工作\n例如：work_80_tuition（记成还没给钱）\n\n记别的日子：前面加 yyyymmdd_\n例如：20271128_food_12_mamak\n做工可以记未来（最多一年）：20261205_work_105_vb\n\n/today 今天\n/month 本月\n/owed 还没给钱的工\n/paid 标记最后记的那份工给了\n/paid 2 标记 /owed 清单第 2 个给了\n/undo 删掉最后一笔';
+const HELP_TEXT = '最快：直接打金额和 details\n例如：12 mamak\n然后按 Food / Needs / Wants / Work\n\n也可以一次打完：\nfood_12_mamak\nwork_80_tuition（还没给钱）\n种类：food / needs / wants / work\n\n记别的日子：前面加日期\n20261128 12 mamak\n20261128_food_12_mamak\n做工可以记未来（最多一年）\n\n/paid 还没给钱的工，按一下就标记给了\n/today 今天\n/month 本月\n/undo 删掉最后一笔';
 
-async function handleTelegram(ownerId, chatId, text, today, updateId) {
+// Store one row from the bot; a resent update (same update id) is not stored twice.
+// Each returns the reply: its text and the buttons under it.
+async function insertOnce(sql, params, table, updateId) {
+  const r = await db.run(sql, params);
+  if (r.changes) return Number(r.lastInsertRowid);
+  const row = updateId === null ? null : await db.get(`SELECT id FROM ${table} WHERE tg_update_id = ?`, [updateId]);
+  return row?.id ?? null;
+}
+
+async function recordExpense(ownerId, { day, cents, category, details, raw, updateId }, today) {
+  const id = await insertOnce(
+    `INSERT OR IGNORE INTO expenses (user_id, day, amount_cents, category, details, source, raw_text, tg_update_id, seen)
+     VALUES (?, ?, ?, ?, ?, 'telegram', ?, ?, 0)`,
+    [ownerId, day, cents, category, details, raw, updateId], 'expenses', updateId);
+  const month = day.slice(0, 7);
+  const { grand } = await telegramSummary(ownerId, month);
+  const monthLine = month === today.slice(0, 7) ? '本月共' : `${month} 共`;
+  return {
+    text: `${compactDay(day)}\n已记录：${category} · ${named(details)} · ${formatRM(cents)}\n${monthLine} ${formatRM(grand)}`,
+    buttons: id ? [[btn('Undo', `u:e:${id}`)]] : [],
+  };
+}
+
+async function recordWork(ownerId, { day, cents, details, paid, raw, updateId }, today) {
+  const id = await insertOnce(
+    `INSERT OR IGNORE INTO income (user_id, day, amount_cents, details, status, paid_day, source, raw_text, tg_update_id, seen)
+     VALUES (?, ?, ?, ?, ?, ?, 'telegram', ?, ?, 0)`,
+    [ownerId, day, cents, details, paid ? 'paid' : 'owed', paid ? today : null, raw, updateId], 'income', updateId);
+  const buttons = !id ? [] : paid ? [[btn('Undo', `u:i:${id}`)]] : [[btn('已经给了', `p:${id}`), btn('Undo', `u:i:${id}`)]];
+  return {
+    text: `${compactDay(day)}\n已记录收入：${named(details)} · ${formatRM(cents)}（${paid ? '已给' : '还没给'}）\n还没给的共 ${formatRM(await owedTotal(ownerId))}`,
+    buttons,
+  };
+}
+
+// The unpaid list: one button per job; tapping it marks that job paid
+async function owedList(ownerId, note = '') {
+  const jobs = await owedJobs(ownerId);
+  const head = note ? `${note}\n\n` : '';
+  if (!jobs.length) return { text: `${head}没有还没给钱的工`, buttons: [] };
+  const shown = jobs.slice(0, 40);
+  const sum = jobs.reduce((s, j) => s + j.amount_cents, 0);
+  return {
+    text: `${head}还没给的共 ${formatRM(sum)}（${jobs.length} 份工）\n按一份工，就标记成已经给了：${jobs.length > shown.length ? `\n（只列出最早的 ${shown.length} 份）` : ''}`,
+    buttons: shown.map(j => [btn(`${shortDay(j.day)} · ${named(j.details)} · ${formatRM(j.amount_cents)}`, `l:${j.id}`)]),
+  };
+}
+
+const markPaid = (ownerId, id, today) => db.run(
+  "UPDATE income SET status = 'paid', paid_day = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND status = 'owed' AND deleted_at IS NULL",
+  [today, id, ownerId]);
+const getJob = (ownerId, id) => db.get('SELECT id, day, amount_cents, details, status FROM income WHERE id = ? AND user_id = ?', [id, ownerId]);
+
+async function handleMessage(ownerId, chatId, text, today, updateId) {
   const command = text.startsWith('/') ? text.split(/[\s@]/)[0].toLowerCase() : null;
-  const arg = command ? text.slice(command.length).replace(/^@\S+/, '').trim() : '';
 
   if (command === '/start' || command === '/help') return sendTelegram(chatId, HELP_TEXT);
 
@@ -582,33 +642,10 @@ async function handleTelegram(ownerId, chatId, text, today, updateId) {
     return sendTelegram(chatId, out.join('\n'));
   }
 
-  if (command === '/owed') {
-    const jobs = await owedJobs(ownerId);
-    if (!jobs.length) return sendTelegram(chatId, '没有还没给钱的工');
-    const lines = jobs.map((j, i) => `${i + 1}. ${shortDay(j.day)} · ${j.details || '未命名'} · ${formatRM(j.amount_cents)}`);
-    const sum = jobs.reduce((s, j) => s + j.amount_cents, 0);
-    return sendTelegram(chatId, `还没给的：\n${lines.join('\n')}\n共 ${formatRM(sum)}`);
-  }
-
-  if (command === '/paid') {
-    let job;
-    if (arg) {
-      const n = Number(arg);
-      const jobs = await owedJobs(ownerId);
-      if (!Number.isInteger(n) || n < 1 || n > jobs.length)
-        return sendTelegram(chatId, jobs.length ? `没有第 ${arg} 个，先发 /owed 看清单` : '没有还没给钱的工');
-      job = jobs[n - 1];
-    } else {
-      // No number: the job recorded last
-      job = await db.get(
-        `SELECT id, day, amount_cents, details, status FROM income
-          WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`, [ownerId]);
-      if (!job) return sendTelegram(chatId, '还没有记过做工');
-      if (job.status === 'paid')
-        return sendTelegram(chatId, `${compactDay(job.day)}\n最后记的那份工已经是给了的：${job.details || '未命名'} · ${formatRM(job.amount_cents)}`);
-    }
-    await db.run("UPDATE income SET status = 'paid', paid_day = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [today, job.id]);
-    return sendTelegram(chatId, `${compactDay(job.day)}\n已标记给了：${job.details || '未命名'} · ${formatRM(job.amount_cents)}\n还没给的共 ${formatRM(await owedTotal(ownerId))}`);
+  // /owed is kept as another name for /paid
+  if (command === '/paid' || command === '/owed') {
+    const { text: t, buttons } = await owedList(ownerId);
+    return sendTelegram(chatId, t, buttons);
   }
 
   if (command === '/undo') {
@@ -622,30 +659,89 @@ async function handleTelegram(ownerId, chatId, text, today, updateId) {
        ORDER BY tg_update_id DESC LIMIT 1`, [ownerId, ownerId]);
     if (!last) return sendTelegram(chatId, '没有可以删除的记录');
     await db.run(`UPDATE ${last.tbl === 'income' ? 'income' : 'expenses'} SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?`, [last.id]);
-    return sendTelegram(chatId, `已删除：${last.what} · ${last.details || '未命名'} · ${formatRM(last.amount_cents)}`);
+    return sendTelegram(chatId, `已删除：${last.what} · ${named(last.details)} · ${formatRM(last.amount_cents)}`);
   }
 
   if (command) return sendTelegram(chatId, `看不懂这个指令。\n\n${HELP_TEXT}`);
 
-  const parsed = parseExpenseMessage(text, today);
-  if (parsed.error) return sendTelegram(chatId, parsed.error);
-
-  if (parsed.kind === 'work') {
-    await db.run(
-      `INSERT OR IGNORE INTO income (user_id, day, amount_cents, details, status, source, raw_text, tg_update_id, seen)
-       VALUES (?, ?, ?, ?, 'owed', 'telegram', ?, ?, 0)`,
-      [ownerId, parsed.day, parsed.cents, parsed.details, text.slice(0, 300), updateId]);
-    return sendTelegram(chatId, `${compactDay(parsed.day)}\n已记录收入：${parsed.details || '未命名'} · ${formatRM(parsed.cents)}（还没给）\n还没给的共 ${formatRM(await owedTotal(ownerId))}`);
+  // "12 mamak": ask which kind with buttons
+  const quick = parseQuickMessage(text, today);
+  if (quick?.error) return sendTelegram(chatId, quick.error);
+  if (quick) {
+    const r = await db.run('INSERT INTO tg_pending (user_id, day, amount_cents, details, raw_text) VALUES (?, ?, ?, ?, ?)',
+      [ownerId, quick.day, quick.cents, quick.details, text.slice(0, 300)]);
+    const pid = Number(r.lastInsertRowid);
+    const work = [btn('Work · 还没给', `k:${pid}:owed`), btn('Work · 已给', `k:${pid}:paid`)];
+    const buttons = quick.future
+      ? [work, [btn('取消', `x:${pid}`)]]
+      : [[btn('Food', `k:${pid}:food`), btn('Needs', `k:${pid}:needs`), btn('Wants', `k:${pid}:wants`)], work, [btn('取消', `x:${pid}`)]];
+    const ask = quick.future ? '是什么？（未来的日子只能记做工）' : '是什么？';
+    return sendTelegram(chatId, `${compactDay(quick.day)}\n${formatRM(quick.cents)} · ${named(quick.details)}\n${ask}`, buttons);
   }
 
-  await db.run(
-    `INSERT OR IGNORE INTO expenses (user_id, day, amount_cents, category, details, source, raw_text, tg_update_id, seen)
-     VALUES (?, ?, ?, ?, ?, 'telegram', ?, ?, 0)`,
-    [ownerId, parsed.day, parsed.cents, parsed.category, parsed.details, text.slice(0, 300), updateId]);
-  const month = parsed.day.slice(0, 7);
-  const { grand } = await telegramSummary(ownerId, month);
-  const monthLine = month === today.slice(0, 7) ? '本月共' : `${month} 共`;
-  return sendTelegram(chatId, `${compactDay(parsed.day)}\n已记录：${parsed.category} · ${parsed.details || '未命名'} · ${formatRM(parsed.cents)}\n${monthLine} ${formatRM(grand)}`);
+  const parsed = parseExpenseMessage(text, today);
+  if (parsed.error) return sendTelegram(chatId, parsed.error);
+  const raw = text.slice(0, 300);
+  const reply = parsed.kind === 'work'
+    ? await recordWork(ownerId, { day: parsed.day, cents: parsed.cents, details: parsed.details, paid: false, raw, updateId }, today)
+    : await recordExpense(ownerId, { day: parsed.day, cents: parsed.cents, category: parsed.category, details: parsed.details, raw, updateId }, today);
+  return sendTelegram(chatId, reply.text, reply.buttons);
+}
+
+// A tap on one of the bot's buttons. Returns the short note Telegram shows at the top of the chat.
+async function handleButton(ownerId, chatId, messageId, data, today, updateId) {
+  const [kind, a, b] = String(data || '').split(':');
+
+  if (kind === 'k' || kind === 'x') { // pick a kind for "12 mamak", or cancel it
+    const pid = Number(a);
+    const p = await db.get('SELECT * FROM tg_pending WHERE id = ? AND user_id = ?', [pid, ownerId]);
+    if (!p) return '找不到这一笔';
+    const choice = kind === 'x' ? 'cancel' : b;
+    if (!['food', 'needs', 'wants', 'owed', 'paid', 'cancel'].includes(choice)) return '看不懂这个按钮';
+    if (CATEGORIES.includes(choice) && p.day > today) return '开销不能记未来的日子';
+    // Only the first tap counts (two quick taps, or a tap on an old message)
+    const claim = await db.run('UPDATE tg_pending SET done = 1 WHERE id = ? AND done = 0', [pid]);
+    if (!claim.changes) return '这一笔已经处理过了';
+    if (choice === 'cancel') {
+      await editTelegram(chatId, messageId, `${compactDay(p.day)}\n已取消：${formatRM(p.amount_cents)} · ${named(p.details)}`);
+      return '已取消';
+    }
+    const base = { day: p.day, cents: p.amount_cents, details: p.details, raw: p.raw_text, updateId };
+    const reply = CATEGORIES.includes(choice)
+      ? await recordExpense(ownerId, { ...base, category: choice }, today)
+      : await recordWork(ownerId, { ...base, paid: choice === 'paid' }, today);
+    await editTelegram(chatId, messageId, reply.text, reply.buttons);
+    return '已记录';
+  }
+
+  if (kind === 'u') { // Undo under a record
+    const table = a === 'i' ? 'income' : 'expenses';
+    const row = await db.get(
+      `SELECT id, amount_cents, details, ${table === 'income' ? "'work'" : 'category'} AS what FROM ${table} WHERE id = ? AND user_id = ?`,
+      [Number(b), ownerId]);
+    if (!row) return '找不到这一笔';
+    const r = await db.run(`UPDATE ${table} SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, [row.id, ownerId]);
+    if (!r.changes) return '已经删除了';
+    await editTelegram(chatId, messageId, `已删除：${row.what} · ${named(row.details)} · ${formatRM(row.amount_cents)}`);
+    return '已删除';
+  }
+
+  if (kind === 'p' || kind === 'l') { // mark a job paid: under its record (p) or in the /paid list (l)
+    const job = await getJob(ownerId, Number(a));
+    if (!job) return '找不到这份工';
+    const r = await markPaid(ownerId, job.id, today);
+    const done = `已标记给了：${shortDay(job.day)} · ${named(job.details)} · ${formatRM(job.amount_cents)}`;
+    if (kind === 'l') {
+      const list = await owedList(ownerId, r.changes ? done : '');
+      await editTelegram(chatId, messageId, list.text, list.buttons);
+    } else if (r.changes) {
+      await editTelegram(chatId, messageId,
+        `${compactDay(job.day)}\n${done.replace(`${shortDay(job.day)} · `, '')}\n还没给的共 ${formatRM(await owedTotal(ownerId))}`);
+    }
+    return r.changes ? '已标记给了' : '这份工已经是给了的';
+  }
+
+  return '看不懂这个按钮';
 }
 
 app.post('/api/telegram/webhook', wrap(async (req, res) => {
@@ -656,20 +752,36 @@ app.post('/api/telegram/webhook', wrap(async (req, res) => {
   if (!safeEqual(String(req.get('X-Telegram-Bot-Api-Secret-Token') || ''), secret)) return res.sendStatus(401);
 
   const update = req.body || {};
+  const allowed = String(process.env.TELEGRAM_ALLOWED_CHAT_ID);
   const msg = update.message;
-  // Ignore anything that is not a text message from the owner's chat (still 200, or Telegram retries)
-  if (!msg?.text || String(msg.chat?.id) !== String(process.env.TELEGRAM_ALLOWED_CHAT_ID)) return res.sendStatus(200);
+  const cq = update.callback_query;
+  // Only text messages and button taps from the owner's chat; anything else gets a 200 (or Telegram retries)
+  const fromOwner = msg?.text ? String(msg.chat?.id) === allowed
+    : cq ? String(cq.message?.chat?.id) === allowed && String(cq.from?.id) === allowed : false;
+  if (!fromOwner) {
+    if (cq?.id) await tg('answerCallbackQuery', { callback_query_id: cq.id });
+    return res.sendStatus(200);
+  }
 
-  // Telegram resends an update it thinks failed. Each update is handled once, commands included
-  // (a resent "/paid 2" must not mark a second job). If handling fails, the mark is removed so the retry runs.
+  // Telegram resends an update it thinks failed. Each update is handled once, taps included
+  // (a resent tap must not record twice). If handling fails, the mark is removed so the retry runs.
   const updateId = Number.isInteger(update.update_id) ? update.update_id : null;
   if (updateId !== null) {
     const r = await db.run('INSERT OR IGNORE INTO tg_updates (update_id) VALUES (?)', [updateId]);
     if (!r.changes) return res.sendStatus(200);
   }
   try {
-    const today = todayKL(new Date(msg.date ? msg.date * 1000 : Date.now()));
-    await handleTelegram(ownerId, msg.chat.id, msg.text.trim(), today, updateId);
+    if (cq) {
+      let note = '';
+      try {
+        note = await handleButton(ownerId, cq.message.chat.id, cq.message.message_id, cq.data, todayKL(), updateId);
+      } finally {
+        await tg('answerCallbackQuery', { callback_query_id: cq.id, ...(note ? { text: note } : {}) }); // stops the button's spinner
+      }
+    } else {
+      const today = todayKL(new Date(msg.date ? msg.date * 1000 : Date.now()));
+      await handleMessage(ownerId, msg.chat.id, msg.text.trim(), today, updateId);
+    }
   } catch (err) {
     if (updateId !== null) await db.run('DELETE FROM tg_updates WHERE update_id = ?', [updateId]).catch(() => {});
     throw err;
